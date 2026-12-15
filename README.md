@@ -232,8 +232,9 @@ otherwise Android rejects it.
 
 - Built with [Jetpack Media3 / ExoPlayer](https://developer.android.com/media/media3).
 - Design direction: "House Lights Down", later reworked into a Netflix-inspired 10-foot system.
-- The Fire TV header and wide launcher tile share the folded red M and white lettering
-  in `drawable/marquee_wordmark.xml`. Run `node firetv-player/tools/render-brand.cjs`
+- The Fire TV launcher uses a square folded M icon. The wide TV banner and header
+  add the white lettering from `drawable/marquee_wordmark.xml`.
+  Run `node firetv-player/tools/render-brand.cjs`
   with `@resvg/resvg-js` installed to regenerate the launcher icons and banners.
 
 ## Contributing

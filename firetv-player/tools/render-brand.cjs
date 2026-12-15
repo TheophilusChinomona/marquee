@@ -16,8 +16,21 @@ function paths(name) {
   return shapes.map(([, fill, d]) => `<path fill="${fill}" d="${d}"/>`).join('')
 }
 
-// Fire OS can display the launcher icon itself in a wide app tile.
-const tile = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360">
+// Fire OS on the 4K Stick (AFTMM) fits android:icon into a square, even
+// inside a wide tile. Reserve the full name for android:banner and the app.
+const icon = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="12%" r="90%">
+      <stop stop-color="#500c1c"/>
+      <stop offset=".62" stop-color="#190912"/>
+      <stop offset="1" stop-color="#09090e"/>
+    </radialGradient>
+  </defs>
+  <rect width="120" height="120" rx="23" fill="url(#glow)"/>
+  <g transform="translate(17 19)">${paths('monogram')}</g>
+</svg>`
+
+const banner = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360">
   <defs>
     <radialGradient id="light" cx="50%" cy="33%" r="64%">
       <stop stop-color="#480919"/>
@@ -30,13 +43,13 @@ const tile = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360">
   <g transform="translate(34 225)">${paths('lettering')}</g>
 </svg>`
 
-function render(file, width) {
-  const svg = new Resvg(tile, { fitTo: { mode: 'width', value: width } })
+function render(source, file, width) {
+  const svg = new Resvg(source, { fitTo: { mode: 'width', value: width } })
   writeFileSync(join(res, file), svg.render().asPng())
 }
 
-render('drawable-nodpi/banner.png', 1280)
-render('drawable-xhdpi/banner.png', 640)
-for (const [density, width] of Object.entries({mdpi: 85, hdpi: 128, xhdpi: 171, xxhdpi: 256, xxxhdpi: 341})) {
-  render(`mipmap-${density}/ic_launcher.png`, width)
+render(banner, 'drawable-nodpi/banner.png', 1280)
+render(banner, 'drawable-xhdpi/banner.png', 640)
+for (const [density, width] of Object.entries({mdpi: 48, hdpi: 72, xhdpi: 96, xxhdpi: 144, xxxhdpi: 192})) {
+  render(icon, `mipmap-${density}/ic_launcher.png`, width)
 }

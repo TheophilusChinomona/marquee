@@ -74,12 +74,17 @@ object Prefs {
     private const val DEFAULT_RESOLVER_BASE = ""
 
     private const val RECENT_FILE = "search"
-    private const val RECENT_KEY = "recent"
+    private fun recentKey(context: Context) = "recent_${ProfileStore.activeId(context)}"
     private const val RECENT_LIMIT = 6
+
+    fun clearRecents(context: Context, profile: String) {
+        context.getSharedPreferences(RECENT_FILE, Context.MODE_PRIVATE)
+            .edit().remove("recent_$profile").apply()
+    }
 
     fun recents(context: Context): List<String> {
         val raw = context.getSharedPreferences(RECENT_FILE, Context.MODE_PRIVATE)
-            .getString(RECENT_KEY, null) ?: return emptyList()
+            .getString(recentKey(context), null) ?: return emptyList()
         return runCatching {
             val array = org.json.JSONArray(raw)
             (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }
@@ -94,6 +99,6 @@ object Prefs {
         val array = org.json.JSONArray()
         updated.forEach(array::put)
         context.getSharedPreferences(RECENT_FILE, Context.MODE_PRIVATE)
-            .edit().putString(RECENT_KEY, array.toString()).apply()
+            .edit().putString(recentKey(context), array.toString()).apply()
     }
 }

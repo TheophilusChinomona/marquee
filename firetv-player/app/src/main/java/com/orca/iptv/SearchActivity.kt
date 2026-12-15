@@ -5,7 +5,9 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.widget.FrameLayout
+import android.view.KeyEvent
+import android.text.TextUtils
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -31,10 +33,19 @@ class SearchActivity : AppCompatActivity() {
     private lateinit var resultsView: RecyclerView
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
+    private lateinit var nav: MarqueeNav
+    private lateinit var keypad: LinearLayout
+    private lateinit var filters: LinearLayout
+    private lateinit var empty: TextView
+    private var lastKey: View? = null
+    private var position = 0
+    private var selected = 0
+    private var localJob: Job? = null
     private lateinit var recentRow: LinearLayout
     private val adapter = SearchGridAdapter(
         onClick = { result -> open(result) },
-        onLongClick = { result -> toggleFavorite(result) }
+        onLongClick = { result -> toggleFavorite(result) },
+        onFocus = { position = it }
     )
     private val gridColumns = 5
     private var query = ""
@@ -47,7 +58,6 @@ class SearchActivity : AppCompatActivity() {
     private var onlineJob: Job? = null
     @Volatile
     private var index: SearchIndex? = null
-    private var favoriteKeys: Set<String> = emptySet()
     private data class SearchIndex(
         val vod: List<SearchHit>,
         val series: List<SearchHit>,
@@ -83,7 +93,7 @@ class SearchActivity : AppCompatActivity() {
             setBackgroundColor(MarqueeUi.GROUND)
         }
 
-        val nav = MarqueeNav(this, "search") { tab ->
+        nav = MarqueeNav(this, "search") { tab ->
             if (tab != "search") MarqueeNav.navigate(this, tab)
         }
         root.addView(nav, LinearLayout.LayoutParams(
@@ -103,148 +113,176 @@ class SearchActivity : AppCompatActivity() {
 
         val left = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(48), dp(18), dp(36), dp(12))
+            setPadding(dp(40), dp(13), dp(16), dp(10))
         }
-        body.addView(left, LinearLayout.LayoutParams(dp(520), LinearLayout.LayoutParams.MATCH_PARENT))
-
-        queryView = MarqueeUi.text(this, "", 28f, MarqueeUi.DUST, MarqueeUi.body()).apply {
-            background = MarqueeUi.fill(this@SearchActivity, MarqueeUi.VELVET, 10, 2, MarqueeUi.LINE2)
-            setPadding(dp(20), 0, dp(20), 0)
+        body.addView(left, LinearLayout.LayoutParams(dp(357), -1))
+        queryView = MarqueeUi.text(this, "", 23f, MarqueeUi.INK, MarqueeUi.medium()).apply {
             gravity = Gravity.CENTER_VERTICAL
-            minHeight = dp(64)
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
+            setSingleLine()
+            ellipsize = TextUtils.TruncateAt.START
+            setPadding(dp(12), 0, dp(12), 0)
+            background = MarqueeUi.fill(context, MarqueeUi.VELVET, 7)
         }
-        left.addView(queryView, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            dp(64)
-        ))
-
-        val hint = MarqueeUi.text(this, "Type a title, genre or channel", 14f, MarqueeUi.SAND, MarqueeUi.body())
-        left.addView(hint, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(10) })
-
-        val keypad = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        left.addView(queryView, LinearLayout.LayoutParams(-1, dp(49)))
+        left.addView(View(this).apply { setBackgroundColor(MarqueeUi.BULB) },
+            LinearLayout.LayoutParams(-1, dp(2)))
+        keypad = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        left.addView(keypad, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(11) })
+        for (letters in "ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890".chunked(6)) {
+            val row = LinearLayout(this)
+            letters.forEach { letter ->
+                row.addView(button(letter.toString(), 20f) { setQuery(query + letter.lowercaseChar()) },
+                    keyParams(1f))
+            }
+            keypad.addView(row)
         }
-        left.addView(keypad, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(22) })
-
-        addKeyRow(keypad, "ABCDEF")
-        addKeyRow(keypad, "GHIJKL")
-        addKeyRow(keypad, "MNOPQR")
-        addKeyRow(keypad, "STUVWX")
-
-        val last = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(6), 0, 0)
-        }
-        last.addView(key("Y"), keyParams(dp(54)))
-        last.addView(key("Z"), keyParams(dp(54)))
-        last.addView(key("Space"), keyParams(dp(126)))
-        last.addView(key("⌫"), keyParams(dp(64)))
-        last.addView(key("Clear"), keyParams(dp(80)))
-        keypad.addView(last)
+        val actions = LinearLayout(this)
+        actions.addView(button("Space") { if (query.isNotEmpty() && !query.endsWith(' ')) setQuery("$query ") }, keyParams(1.25f))
+        actions.addView(button("⌫", 21f) { setQuery(query.dropLast(1)) }.apply {
+            contentDescription = "Delete"
+            setOnLongClickListener { setQuery(""); true }
+        }, keyParams(.85f))
+        actions.addView(button("Clear") { setQuery("") }, keyParams(1f))
+        actions.addView(button("Results  ›") { jumpToResults() }, keyParams(1.6f))
+        keypad.addView(actions)
+        recentRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        left.addView(HorizontalScrollView(this).apply {
+            isFocusable = false
+            isHorizontalScrollBarEnabled = false
+            addView(recentRow)
+        }, LinearLayout.LayoutParams(-1, dp(39)).apply { topMargin = dp(7) })
 
         val right = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(18), dp(48), dp(20))
+            setPadding(dp(10), dp(13), dp(34), 0)
         }
-        body.addView(right, LinearLayout.LayoutParams(
-            0,
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            1f
-        ))
-
-        header = MarqueeUi.text(this, "Trending at home", 24f, MarqueeUi.INK, MarqueeUi.medium())
-        right.addView(header)
-
-        recentRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        body.addView(right, LinearLayout.LayoutParams(0, -1, 1f))
+        val heading = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        header = MarqueeUi.text(this, "", 23f, MarqueeUi.INK, MarqueeUi.medium()).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        heading.addView(header, LinearLayout.LayoutParams(0, -2, 1f))
+        status = MarqueeUi.text(this, "", 14f, MarqueeUi.SAND).apply {
+            maxLines = 1
+            maxWidth = dp(238)
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        heading.addView(status)
+        progress = ProgressBar(this)
+        heading.addView(progress, LinearLayout.LayoutParams(dp(22), dp(22)))
+        right.addView(heading, LinearLayout.LayoutParams(-1, dp(32)).apply {
+            marginStart = dp(8)
+            marginEnd = dp(8)
+        })
+        filters = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        listOf("All", "Movies", "Series", "Live TV").forEachIndexed { i, label ->
+            val chip = button(label) {
+                if (selected != i) {
+                    val previous = selected
+                    selected = i
+                    if (i == 3) {
+                        onlineJob?.cancel()
+                        onlinePending = false
+                    }
+                    updateFilters()
+                    if (catalogReady) {
+                        if (query.isBlank()) renderTrending()
+                        else if (previous == 3) render() else renderRows(query.trim())
+                    }
+                } else jumpToResults()
+            }
+            chip.setPadding(dp(18), 0, dp(18), 0)
+            filters.addView(chip, LinearLayout.LayoutParams(-2, dp(32)).apply { marginStart = dp(8) })
+        }
+        updateFilters()
+        right.addView(filters, LinearLayout.LayoutParams(-1, dp(45)))
+        resultsView = RecyclerView(this).apply {
+            layoutManager = GridLayoutManager(this@SearchActivity, gridColumns)
+            adapter = this@SearchActivity.adapter
+            itemAnimator = null
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        right.addView(resultsView, LinearLayout.LayoutParams(-1, 0, 1f))
+        empty = MarqueeUi.text(this, "", 18f, MarqueeUi.SAND).apply {
+            gravity = Gravity.CENTER
             visibility = View.GONE
         }
-        right.addView(recentRow, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(10) })
-
-        resultsView = RecyclerView(this).apply {
-            val grid = GridLayoutManager(this@SearchActivity, gridColumns)
-            grid.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                override fun getSpanSize(position: Int): Int =
-                    if (this@SearchActivity.adapter.getItemViewType(position) == 0) gridColumns else 1
-            }
-            layoutManager = grid
-            adapter = this@SearchActivity.adapter
-            clipToPadding = false
-            clipChildren = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            setPadding(0, dp(14), dp(16), dp(20))
-        }
-        right.addView(resultsView, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            0,
-            1f
-        ))
-
-        status = MarqueeUi.text(this, "", 18f, MarqueeUi.SAND, MarqueeUi.body()).apply {
-            gravity = Gravity.CENTER
-        }
-        right.addView(status, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
-
-        progress = ProgressBar(this).apply { visibility = View.GONE }
-        right.addView(progress, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { gravity = Gravity.CENTER_HORIZONTAL })
-
+        right.addView(empty, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        header.text = "Explore"
         updateQueryView()
-        keypad.post {
-            (keypad.getChildAt(0) as? LinearLayout)?.getChildAt(0)?.requestFocus()
-        }
+        firstKey().requestFocus()
     }
 
-    private fun addKeyRow(parent: LinearLayout, letters: String) {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, dp(6))
-        }
-        letters.forEach { char ->
-            row.addView(key(char.toString()), keyParams(dp(54)))
-        }
-        parent.addView(row)
+    private fun firstKey() = (keypad.getChildAt(0) as LinearLayout).getChildAt(0)
+
+    private fun keyParams(weight: Float) = LinearLayout.LayoutParams(0, dp(40), weight).apply {
+        setMargins(dp(2), dp(3), dp(2), dp(3))
     }
 
-    private fun key(label: String): TextView =
-        MarqueeUi.text(this, label, if (label.length > 2) 16f else 22f, MarqueeUi.INK, MarqueeUi.medium()).apply {
+    private fun button(label: String, size: Float = 16f, click: () -> Unit) =
+        MarqueeUi.text(this, label, size, MarqueeUi.INK, MarqueeUi.medium()).apply {
             gravity = Gravity.CENTER
             isFocusable = true
-            isFocusableInTouchMode = true
-            background = MarqueeUi.focusSelector(this@SearchActivity, MarqueeUi.VELVET, MarqueeUi.BULB, 8)
+            maxLines = 1
+            background = MarqueeUi.focusSelector(context, MarqueeUi.VELVET, MarqueeUi.INK, 6)
             setTextColor(MarqueeUi.textColors(MarqueeUi.INK, MarqueeUi.GROUND))
-            setOnFocusChangeListener { v, _ -> MarqueeUi.scaleOnFocus(v, 1.05f) }
-            setOnClickListener {
-                when (label) {
-                    "Space" -> setQuery(query + " ")
-                    "⌫" -> setQuery(query.dropLast(1))
-                    "Clear" -> setQuery("")
-                    else -> setQuery(query + label.lowercase())
+            setOnClickListener { click() }
+        }
+
+    private fun updateFilters() {
+        for (i in 0 until filters.childCount) {
+            filters.getChildAt(i).background = MarqueeUi.focusSelector(this,
+                if (i == selected) MarqueeUi.BULB else MarqueeUi.VELVET, MarqueeUi.INK, 6)
+        }
+    }
+
+    private fun jumpToResults() {
+        if (adapter.itemCount == 0) filters.getChildAt(selected).requestFocus()
+        else {
+            val layout = resultsView.layoutManager as GridLayoutManager
+            val start = layout.findFirstCompletelyVisibleItemPosition().coerceAtLeast(0)
+            layout.findViewByPosition(start)?.requestFocus()
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && ::keypad.isInitialized) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DEL -> { setQuery(query.dropLast(1)); return true }
+                KeyEvent.KEYCODE_SEARCH -> { jumpToResults(); return true }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (nav.hasFocus()) return firstKey().requestFocus()
+                    if (filters.hasFocus()) { jumpToResults(); return true }
+                    if (resultsView.hasFocus() && (position / gridColumns + 1) * gridColumns >= adapter.itemCount) return true
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (filters.hasFocus()) return nav.focusActiveTab()
+                    if (resultsView.hasFocus() && position < gridColumns) return filters.getChildAt(selected).requestFocus()
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> if (resultsView.hasFocus() && position % gridColumns == 0)
+                    return lastKey?.requestFocus() ?: firstKey().requestFocus()
+                KeyEvent.KEYCODE_DPAD_RIGHT -> if (keypad.hasFocus()) {
+                    val key = currentFocus
+                    val row = key?.parent as? LinearLayout
+                    if (row != null && row.indexOfChild(key) == row.childCount - 1) {
+                        lastKey = key
+                        jumpToResults()
+                        return true
+                    }
+                }
+                else -> {
+                    val c = event.unicodeChar.toChar()
+                    if (c.isLetterOrDigit() || c == ' ') {
+                        setQuery(query + c.lowercaseChar())
+                        return true
+                    }
                 }
             }
         }
-
-    private fun keyParams(width: Int): LinearLayout.LayoutParams =
-        LinearLayout.LayoutParams(width, dp(54)).apply {
-            marginEnd = dp(6)
-        }
+        return super.dispatchKeyEvent(event)
+    }
 
     private fun loadCatalog() {
         progress.visibility = View.VISIBLE
@@ -301,15 +339,19 @@ class SearchActivity : AppCompatActivity() {
     private fun updateQueryView() {
         if (!::queryView.isInitialized) return
         if (query.isBlank()) {
-            queryView.text = "Search titles, channels, people"
+            queryView.textSize = 17f
+            queryView.text = "Search titles or channels"
             queryView.setTextColor(MarqueeUi.DUST)
         } else {
-            queryView.text = query
+            queryView.textSize = 23f
+            queryView.text = query + "│"
             queryView.setTextColor(MarqueeUi.INK)
         }
     }
 
     private fun render() {
+        localJob?.cancel()
+        onlineJob?.cancel()
         refreshFavorites()
         val text = query.trim()
         if (text.isEmpty()) {
@@ -321,7 +363,8 @@ class SearchActivity : AppCompatActivity() {
         // stays responsive, and drop results the user has already typed past.
         val token = ++renderToken
         status.text = "Searching…"
-        scope.launch {
+        localJob = scope.launch {
+            delay(85)
             val sections = withContext(Dispatchers.Default) { filter(text) }
             if (token != renderToken || isFinishing) return@launch
             showSections(text, sections)
@@ -329,56 +372,77 @@ class SearchActivity : AppCompatActivity() {
     }
 
     private fun renderTrending() {
-        // A pending online search belongs to the old query; drop it with the query.
         renderToken++
         onlineJob?.cancel()
         onlinePending = false
         onlineHits = emptyList()
         lastSections = emptyList()
-        header.text = "Trending at home"
-        status.text = "Type to search live TV, movies and series"
+        header.text = listOf("Explore", "Movies", "Series", "Live TV")[selected]
+        status.text = "Hold OK to save"
         renderRecents()
-        val trending = Catalog.vodSections.flatMap { it.items }
-            .take(gridColumns * 3)
-            .map { item ->
-                val result = SearchResult(item, MODE_VOD)
-                SearchRow.Item(result, isFavorite(result))
-            }
-        adapter.submit(trending)
+        fun sample(sections: List<Catalog.Section>, mode: Int) = sections.asSequence()
+            .flatMap { it.items.asSequence() }.distinctBy { it.id }.take(20)
+            .map { SearchResult(it, mode) }.toList()
+        val movies = sample(Catalog.vodSections, MODE_VOD)
+        val series = sample(Catalog.seriesSections, MODE_SERIES)
+        val live = sample(Catalog.liveSections, MODE_LIVE)
+        val items = when (selected) {
+            1 -> movies
+            2 -> series
+            3 -> live
+            else -> movies.take(5) + series.take(5) + live.take(5)
+        }
+        display(items)
     }
 
     private fun showSections(text: String, sections: List<Pair<String, List<SearchResult>>>) {
         recentRow.visibility = View.GONE
         lastSections = sections
         onlineHits = emptyList()
+        onlinePending = false
         renderRows(text)
         searchOnline(text, sections)
     }
 
+    private fun display(items: List<SearchResult>) {
+        val oldFocus = resultsView.hasFocus()
+        if (oldFocus && items.isEmpty()) filters.getChildAt(selected).requestFocus()
+        adapter.submit(items)
+        empty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+        resultsView.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+        if (!oldFocus) (resultsView.layoutManager as GridLayoutManager).scrollToPositionWithOffset(0, 0)
+    }
+
     private fun renderRows(text: String) {
         header.text = "Results for “$text”"
-        val sections = if (onlineHits.isEmpty()) {
-            lastSections
-        } else {
-            lastSections + (ONLINE_SECTION to onlineHits)
-        }
-        val total = sections.sumOf { it.second.size }
-        status.text = when {
-            total > 0 -> "$total ${if (total == 1) "result" else "results"}" +
-                if (onlineHits.isNotEmpty()) "  ·  online" else ""
-            onlinePending -> "Nothing at home. Searching online…"
-            else -> "No matches. Try a shorter title, or a channel name."
-        }
-        adapter.submit(
-            sections.flatMap { (title, results) ->
-                if (results.isEmpty()) {
-                    emptyList()
-                } else {
-                    listOf(SearchRow.Header(title, results.size)) +
-                        results.map { SearchRow.Item(it, isFavorite(it)) }
-                }
+        val mode = listOf(null, MODE_VOD, MODE_SERIES, MODE_LIVE)[selected]
+        val local = lastSections.flatMap { it.second }
+        val matches = (local + onlineHits).filter { mode == null || it.mode == mode }
+            .distinctBy { it.mode to it.item.id }
+        val needle = normalise(text)
+        val ordered = matches.sortedBy {
+            val name = normalise(if (it.mode == MODE_LIVE) channelLabel(it.item.name) else Catalog.displayName(it.item.name))
+            when {
+                name == needle -> 0
+                name.startsWith(needle) -> 1
+                name.contains(" $needle") -> 2
+                else -> 3
             }
-        )
+        }
+        val capped = lastSections.any { it.second.size == LIMIT && (mode == null || it.second.first().mode == mode) }
+        status.text = when {
+            onlinePending -> "Searching online…"
+            ordered.isEmpty() -> ""
+            capped -> "Top ${ordered.size} matches"
+            ordered.size == 1 -> "1 match"
+            else -> "${ordered.size} matches"
+        }
+        empty.text = when {
+            onlinePending -> "Looking for more titles…"
+            mode != null && local.isNotEmpty() -> "No matches in this filter. Try All."
+            else -> "No matches. Try fewer letters or a different spelling."
+        }
+        display(ordered)
     }
 
     /**
@@ -390,7 +454,7 @@ class SearchActivity : AppCompatActivity() {
         onlineJob?.cancel()
         onlineHits = emptyList()
         onlinePending = false
-        if (!Prefs.onlineEnabled(this) || text.length < 3) return
+        if (!Prefs.onlineEnabled(this) || text.length < 3 || selected == 3) return
 
         val localTitles = sections
             .filter { it.first == "Movies" || it.first == "Series" }
@@ -420,45 +484,40 @@ class SearchActivity : AppCompatActivity() {
     /** One read per render, not one per result. */
     private fun refreshFavorites() {
         val profile = ProfileStore.activeId(this)
-        favoriteKeys = FavoriteStore.all(this, profile)
+        val favoriteKeys = FavoriteStore.all(this, profile)
             .map { "${it.mode}:${it.id}" }
             .toHashSet()
+        adapter.updateFavorites(favoriteKeys)
     }
 
-    private fun isFavorite(result: SearchResult): Boolean =
-        favoriteKeys.contains("${result.mode}:${result.item.id}")
+    override fun onResume() {
+        super.onResume()
+        if (::nav.isInitialized) {
+            nav.refreshProfile()
+            refreshFavorites()
+        }
+    }
 
     private fun renderRecents() {
         val recents = Prefs.recents(this)
         recentRow.removeAllViews()
-        recentRow.visibility = if (recents.isEmpty()) View.GONE else View.VISIBLE
-        if (recents.isEmpty()) return
-
-        recentRow.addView(
-            MarqueeUi.text(this, "RECENT", 11f, MarqueeUi.DUST, MarqueeUi.medium()).apply {
-                letterSpacing = 0.14f
-                setPadding(0, 0, dp(14), 0)
-            },
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                dp(34)
-            ).apply { gravity = Gravity.CENTER_VERTICAL }
-        )
-        recents.forEach { value ->
-            val chip = MarqueeUi.button(this, value).apply {
-                setOnClickListener {
+        if (recents.isEmpty()) {
+            recentRow.addView(MarqueeUi.text(this, "Hold ⌫ to clear your search", 14f, MarqueeUi.SAND))
+        } else {
+            recentRow.addView(MarqueeUi.text(this, "Recent", 14f, MarqueeUi.SAND))
+            for (value in recents) {
+                val chip = button(value, 14f) {
+                    firstKey().requestFocus()
                     setQuery(value)
-                    resultsView.post { resultsView.requestFocus() }
+                }.apply {
+                    maxWidth = dp(166)
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(dp(12), 0, dp(12), 0)
                 }
+                recentRow.addView(chip, LinearLayout.LayoutParams(-2, dp(33)).apply { marginStart = dp(7) })
             }
-            recentRow.addView(chip, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                dp(34)
-            ).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                marginEnd = dp(8)
-            })
         }
+        recentRow.visibility = View.VISIBLE
     }
 
     /**
@@ -481,9 +540,11 @@ class SearchActivity : AppCompatActivity() {
      * typing freeze once search covered the whole library. Do it once, off the UI
      * thread, and keep the prepared names; a catalogue refresh rebuilds it.
      */
+    @Synchronized
     private fun ensureIndex(): SearchIndex {
         val current = index
-        if (current != null && current.source === Catalog.searchVodItems) return current
+        if (current != null && current.source === Catalog.searchVodItems &&
+            current.seriesSource === Catalog.searchSeriesItems && current.liveSource === Catalog.liveItems) return current
 
         fun prepare(items: List<Catalog.Item>, mode: Int): List<SearchHit> =
             items.map { item ->
@@ -500,7 +561,7 @@ class SearchActivity : AppCompatActivity() {
         val series = current?.series?.takeIf { current.seriesSource === Catalog.searchSeriesItems }
             ?: prepare(Catalog.searchSeriesItems, MODE_SERIES)
         val live = current?.live?.takeIf { current.liveSource === Catalog.liveItems }
-            ?: prepare(Catalog.liveItems, MODE_LIVE)
+            ?: prepare(Catalog.liveItems.filter { LiveChoices.visible(it, System.currentTimeMillis()) }, MODE_LIVE)
 
         val built = SearchIndex(
             vod = vod,
@@ -571,6 +632,7 @@ class SearchActivity : AppCompatActivity() {
         value.forEach { char ->
             val folded = if (char in 'A'..'Z') char + 32 else char
             val keep = folded in 'a'..'z' || folded in '0'..'9'
+            if (folded == '\'' || folded == '’') return@forEach
             if (keep) {
                 out.append(folded)
                 space = false
@@ -595,7 +657,7 @@ class SearchActivity : AppCompatActivity() {
             if (added) "Added to My List" else "Removed from My List",
             android.widget.Toast.LENGTH_SHORT
         ).show()
-        adapter.notifyDataSetChanged()
+        refreshFavorites()
     }
 
     private fun open(result: SearchResult) {
@@ -622,17 +684,8 @@ class SearchActivity : AppCompatActivity() {
             MODE_LIVE -> startActivity(
                 PlayerActivity.liveIntent(this, client, result.item.id, result.item.name)
             )
-            MODE_VOD -> startActivity(
-                PlayerActivity.intent(
-                    this,
-                    client.vodUrl(result.item.id, result.item.ext),
-                    result.item.name,
-                    result.item.id,
-                    MODE_VOD,
-                    result.item.icon,
-                    result.item.categoryId
-                )
-            )
+            MODE_VOD -> startActivity(DetailActivity.intent(this, result.item.id, result.item.name,
+                result.item.icon, result.item.ext, MODE_VOD, result.item.categoryId))
             else -> startActivity(
                 SeriesActivity.intent(this, result.item.id, result.item.name)
             )
@@ -648,7 +701,6 @@ class SearchActivity : AppCompatActivity() {
 
     companion object {
         private const val LIMIT = 40
-        private const val ONLINE_SECTION = "More sources · online"
         private const val ONLINE_CATEGORY = "online"
         private val MARKS = Regex("\\p{Mn}+")
 

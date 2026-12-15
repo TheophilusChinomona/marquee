@@ -881,6 +881,7 @@ dependencies = [
  "base64 0.21.7",
  "keyring",
  "libloading 0.9.1",
+ "raw-window-handle",
  "reqwest",
  "rusqlite",
  "serde",
@@ -896,6 +897,7 @@ dependencies = [
  "url",
  "uuid",
  "windows-sys 0.61.2",
+ "x11-dl",
 ]
 
 [[package]]

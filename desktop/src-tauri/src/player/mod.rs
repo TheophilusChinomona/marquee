@@ -108,6 +108,13 @@ impl NativePlayer {
         ] {
             player.option(key, value)?;
         }
+        #[cfg(target_os = "linux")]
+        if window_id == 0 {
+            player.option("osc", "yes")?;
+            player.option("input-default-bindings", "yes")?;
+            player.option("input-vo-keyboard", "yes")?;
+            player.option("title", "Marquee")?;
+        }
         if window_id != 0 {
             player.option("wid", &window_id.to_string())?;
         }

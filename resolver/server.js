@@ -6,6 +6,9 @@ const { Readable } = require('node:stream');
 const crypto = require('node:crypto');
 const { rewriteHlsPlaylist, readHlsPlaylist } = require('./lib/hls');
 const goojara = require('./resolvers/goojara');
+const { createReplays } = require('./resolvers/replays');
+const { createStreamCache, createRangeCache } = require('./lib/stream-cache');
+const { startMedia } = require('./lib/media-tls');
 const { shutdown } = require('./lib/browser');
 const { join } = require('node:path');
 const { Store } = require('./recommendations/store');
@@ -32,6 +35,9 @@ const TOKEN = process.env.RESOLVER_TOKEN || '';
 const CACHE_TTL_MS = Number(process.env.RESOLVER_CACHE_MS || 20 * 60 * 1000);
 const DEADLINE_MS = Number(process.env.RESOLVER_TIMEOUT_MS || 90_000);
 
+const streams = createStreamCache({dir:process.env.MARQUEE_STREAM_CACHE, maxEntries:128});
+const health = require('./lib/media-health').mediaHealth();
+const ranges = createRangeCache({fetch: health.fetch});
 const cache = new Map();
 const inflight = new Map();
 
@@ -132,7 +138,7 @@ const STREAM_UA =
   'Chrome/124.0.0.0 Safari/537.36';
 
 function streamToken(url, referer) {
-  const body = Buffer.from(JSON.stringify({ u: url, r: referer || '' }), 'utf8').toString('base64url');
+  const body = Buffer.from(JSON.stringify({ u: url, r: referer || '', exp: Date.now()+6*3600000 }), 'utf8').toString('base64url');
   const mac = crypto.createHmac('sha256', STREAM_SECRET).update(body).digest('base64url');
   return `${body}.${mac}`;
 }
@@ -149,6 +155,7 @@ function readStreamToken(token) {
   if (given.length !== mac.length || !crypto.timingSafeEqual(given, mac)) return null;
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (!Number.isSafeInteger(payload.exp) || payload.exp < Date.now()) return null;
     const parsed = new URL(payload.u);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
     return { url: parsed.toString(), referer: typeof payload.r === 'string' ? payload.r : '' };
@@ -176,7 +183,10 @@ function publicBase(req) {
  * which is the whole point.
  */
 async function streamUpstream(req, res, target) {
-  const headers = { 'User-Agent': STREAM_UA, Referer: target.referer || 'https://web.wootly.ch/' };
+  // Use the same HTTP client as the replay probe that received this signed link.
+  const replay = target.referer?.startsWith('https://ok.ru/videoembed/');
+  const headers = replay ? { Referer: target.referer } :
+    { 'User-Agent': STREAM_UA, Referer: target.referer || 'https://web.wootly.ch/' };
   if (req.headers.range) headers.Range = req.headers.range;
   // Bound connection time without cutting off a healthy movie after 30 seconds.
   const controller = new AbortController();
@@ -187,9 +197,9 @@ async function streamUpstream(req, res, target) {
   });
   let upstream;
   try {
-    upstream = await fetch(target.url, {
+    upstream = await ranges.fetchRange(target.url, {
       headers,
-      redirect: 'follow',
+      redirect: replay ? 'error' : 'follow',
       signal: controller.signal
     });
   } catch (error) {
@@ -199,6 +209,14 @@ async function streamUpstream(req, res, target) {
     await upstream.body?.cancel().catch(() => {});
     // 403 here means the CDN no longer accepts this box's IP for that link; that is
     // a resolver-side problem the viewer cannot fix, so report it honestly.
+    if ([400,401,403,404,410].includes(upstream.status)) {
+      streams.invalidate(target.url);
+      ranges.invalidate(target.url);
+    }
+    if (upstream.status === 429) {
+      res.setHeader('Retry-After', upstream.headers.get('retry-after') || '60');
+      return json(res,429,{error:'Source busy'});
+    }
     return json(res, 502, { error: `upstream returned ${upstream.status}` });
   }
   const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
@@ -262,16 +280,45 @@ function authorised(req, url, pathToken) {
   return bearer === TOKEN || url.searchParams.get('token') === TOKEN || pathToken === TOKEN;
 }
 
-async function findEpisode(showId, season, episode) {
-  const data = await goojara.show(showId);
-  const seasons = data.seasons || [];
-  const wanted = seasons.find((row) => Number(row.number) === Number(season)) || seasons[0];
-  if (!wanted) throw new Error('no seasons on this title');
-  const found =
-    wanted.episodes.find((row) => Number(row.number) === Number(episode)) || wanted.episodes[0];
-  if (!found) throw new Error('no episodes in this season');
-  return { show: data, episode: found };
+// The episode picker and playback share one listing, including in-flight loads.
+async function loadShow(id) {
+  const key = 'show:' + id;
+  const cached = cacheGet(key);
+  if (cached) return { ...cached, cached: true };
+  return once(key, async () => {
+    const data = await withDeadline(goojara.show(id), DEADLINE_MS, 'show');
+    if (data.kind === 'movie' || data.seasons?.some(s => s.episodes?.length)) {
+      cachePut(key, data, 6 * 60 * 60 * 1000);
+    }
+    return data;
+  });
 }
+
+async function findEpisode(showId, season, episode) {
+  const data = await loadShow(showId);
+  const seasons = data.seasons || [];
+  const wanted = seasons.find((row) => Number(row.number) === Number(season));
+  return wanted?.episodes.find((row) => Number(row.number) === Number(episode));
+}
+
+async function playbackFor(key, resolve) {
+  const saved = streams.get(key);
+  if (saved) return saved;
+  return once(key, async () => {
+    const value = await withDeadline(resolve(), DEADLINE_MS, 'resolve');
+    streams.put(key,value,CACHE_TTL_MS);
+    return value;
+  });
+}
+function signedUrl(req,p) {
+  return publicBase(req) + (p.container === 'hls' ? '/stream.m3u8?t=' : '/stream?t=') + streamToken(p.url,p.referer);
+}
+const replays=createReplays({cacheGet,cachePut,once,playbackFor,sign:signedUrl,json});
+const media=startMedia(async (req,res)=>{
+  const target=readStreamToken(new URL(req.url,'https://localhost').searchParams.get('t'));
+  if(!target) return json(res,403,{error:'Invalid or expired stream'});
+  return streamUpstream(req,res,target);
+});
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -314,6 +361,11 @@ const server = http.createServer(async (req, res) => {
       return json(res, 429, { error: 'too many requests', retryAfterS: quota.retryAfter });
     }
 
+    if (path === '/v1/media-route' && media) return json(res,200,media.config);
+    if (path === '/v1/media-stats') return json(res,200,{streams:streams.stats(),ranges:ranges.stats(),health:health.stats()});
+    if (['/replays/basketball','/replays/basketball/resolve'].includes(path) && process.env.MARQUEE_REPLAY_LISTINGS === '1')
+      return await replays(req,res,url,path);
+
     if (await recommendationHandler(req, res, url, path)) return;
 
     if (path === '/search') {
@@ -332,14 +384,7 @@ const server = http.createServer(async (req, res) => {
     if (path === '/show') {
       const id = url.searchParams.get('id') || '';
       if (!id) return json(res, 400, { error: "missing 'id'" });
-      const key = 'show:' + id;
-      const cached = cacheGet(key);
-      if (cached) return json(res, 200, { ...cached, cached: true });
-      const data = await once(key, () =>
-        withDeadline(goojara.show(id), DEADLINE_MS, 'show')
-      );
-      cachePut(key, data, 6 * 60 * 60 * 1000);
-      return json(res, 200, data);
+      return json(res, 200, await loadShow(id));
     }
 
     if (path === '/resolve') {
@@ -352,19 +397,15 @@ const server = http.createServer(async (req, res) => {
       let episodeId = id;
       let label = '';
       if (season !== null || episode !== null) {
-        const lookup = await findEpisode(id, season || 1, episode || 1);
-        episodeId = lookup.episode.id;
-        label = `${lookup.episode.season}x${lookup.episode.number} ${lookup.episode.name}`;
+        const found = await findEpisode(id, season ?? 1, episode ?? 1);
+        if (!found) return json(res, 404, { error: 'requested episode unavailable' });
+        episodeId = found.id;
+        label = `${found.season}x${found.number} ${found.name}`;
       }
 
       const key = `resolve:${episodeId}:${host || 'auto'}`;
-      const cached = cacheGet(key);
-      const playback = cached
-        ? cached
-        : await once(key, () =>
-            withDeadline(goojara.resolve(episodeId, { preferred: host }), DEADLINE_MS, 'resolve')
-          );
-      if (!cached) cachePut(key, playback);
+      const cached = streams.get(key);
+      const playback = cached || await playbackFor(key, () => goojara.resolve(episodeId,{preferred:host}));
       const payload = {
         id: episodeId,
         label,
@@ -395,6 +436,7 @@ server.listen(PORT, HOST, () => {
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {
     console.log(`\n${signal}: shutting down`);
+    media?.server.close();
     server.close();
     await shutdown();
     recommendationStore.close();

@@ -124,11 +124,19 @@ async function waitFor(page, check, { timeoutMs = 15_000, intervalMs = 400 } = {
   }
 }
 
-/** Clicks every play affordance the page exposes, across all frames. */
+/** Start the visible player once. Repeated form submissions cancel its media load. */
 async function pressPlay(page, { rounds = 3, waitMs = 3500 } = {}) {
   for (let round = 0; round < rounds; round++) {
     let clicked = false;
     for (const frame of page.frames()) {
+      if (frame.url().startsWith('https://web.wootly.ch/')) {
+        const shell = frame.locator('#jgb');
+        if (await shell.count().catch(() => 0)) {
+          const player = await frame.frameElement().catch(() => null);
+          if (player && await player.click({ timeout: 3500 }).then(() => true, () => false)) return;
+          continue;
+        }
+      }
       const hit = await frame
         .evaluate(() => {
           const targets = [
@@ -152,17 +160,6 @@ async function pressPlay(page, { rounds = 3, waitMs = 3500 } = {}) {
               }
             });
           }
-          // Wootly's shell page is a form: submitting it is deterministic, while a
-          // click only works once its own handler has been attached.
-          const shell = document.getElementById('jgb');
-          if (shell) {
-            try {
-              shell.submit();
-              count++;
-            } catch {
-              /* ignore */
-            }
-          }
           const video = document.querySelector('video');
           if (video) {
             video.muted = true;
@@ -173,7 +170,7 @@ async function pressPlay(page, { rounds = 3, waitMs = 3500 } = {}) {
         .catch(() => 0);
       if (hit) clicked = true;
     }
-    if (!clicked && round > 0) break;
+    if (!clicked && round > 0 && !page.url().startsWith('https://www.wootly.ch/')) break;
     await page.waitForTimeout(waitMs);
   }
 }

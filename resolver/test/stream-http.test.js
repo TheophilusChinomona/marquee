@@ -41,6 +41,16 @@ test('Media3 can identify the signed HLS path and follow nested media links', as
   });
   const [ready] = await once(child, 'message', { signal: AbortSignal.timeout(10000) });
   const base = `http://127.0.0.1:${ready.port}`;
+  const headers = { Authorization: 'Bearer local-test' };
+  for (const pair of ['season=1&episode=3', 'season=2&episode=4']) {
+    const missing = await fetch(base + '/resolve?id=show&' + pair, { headers });
+    assert.equal(missing.status, 404);
+    assert.equal((await missing.json()).streamUrl, undefined);
+  }
+  const exact = await fetch(base + '/resolve?id=show&season=2&episode=3', { headers });
+  assert.equal((await exact.json()).id, '/e12345');
+  const listing = await fetch(base + '/show?id=show', { headers });
+  assert.equal((await listing.json()).cached, true);
   const response = await fetch(base + '/resolve?id=fixture', { headers: { Authorization: 'Bearer local-test' } });
   assert.equal(response.status, 200);
   const { streamUrl } = await response.json();

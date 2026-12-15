@@ -176,7 +176,8 @@ class SearchActivity : AppCompatActivity() {
             marginEnd = dp(8)
         })
         filters = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        listOf("All", "Movies", "Series", "Live TV").forEachIndexed { i, label ->
+        (listOf("All", "Movies", "Series", "Live TV") +
+            if (Prefs.onlineEnabled(this)) listOf("Online") else emptyList()).forEachIndexed { i, label ->
             val chip = button(label) {
                 if (selected != i) {
                     val previous = selected
@@ -198,7 +199,12 @@ class SearchActivity : AppCompatActivity() {
         updateFilters()
         right.addView(filters, LinearLayout.LayoutParams(-1, dp(45)))
         resultsView = RecyclerView(this).apply {
-            layoutManager = GridLayoutManager(this@SearchActivity, gridColumns)
+            layoutManager = GridLayoutManager(this@SearchActivity, gridColumns).apply {
+                spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                    override fun getSpanSize(position: Int) =
+                        if (this@SearchActivity.adapter.isHeading(position)) gridColumns else 1
+                }
+            }
             adapter = this@SearchActivity.adapter
             itemAnimator = null
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -243,9 +249,12 @@ class SearchActivity : AppCompatActivity() {
         else {
             val layout = resultsView.layoutManager as GridLayoutManager
             val start = layout.findFirstCompletelyVisibleItemPosition().coerceAtLeast(0)
-            layout.findViewByPosition(start)?.requestFocus()
+            layout.findViewByPosition(if (adapter.isHeading(start)) start + 1 else start)?.requestFocus()
         }
     }
+
+    private fun group(index: Int) = (resultsView.layoutManager as GridLayoutManager)
+        .spanSizeLookup.getSpanGroupIndex(index, gridColumns)
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && ::keypad.isInitialized) {
@@ -255,13 +264,13 @@ class SearchActivity : AppCompatActivity() {
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (nav.hasFocus()) return firstKey().requestFocus()
                     if (filters.hasFocus()) { jumpToResults(); return true }
-                    if (resultsView.hasFocus() && (position / gridColumns + 1) * gridColumns >= adapter.itemCount) return true
+                    if (resultsView.hasFocus() && adapter.itemCount > 0 && group(position) == group(adapter.itemCount - 1)) return true
                 }
                 KeyEvent.KEYCODE_DPAD_UP -> {
                     if (filters.hasFocus()) return nav.focusActiveTab()
-                    if (resultsView.hasFocus() && position < gridColumns) return filters.getChildAt(selected).requestFocus()
+                    if (resultsView.hasFocus() && group(position) == 0) return filters.getChildAt(selected).requestFocus()
                 }
-                KeyEvent.KEYCODE_DPAD_LEFT -> if (resultsView.hasFocus() && position % gridColumns == 0)
+                KeyEvent.KEYCODE_DPAD_LEFT -> if (resultsView.hasFocus() && (position == 0 || group(position) != group(position - 1)))
                     return lastKey?.requestFocus() ?: firstKey().requestFocus()
                 KeyEvent.KEYCODE_DPAD_RIGHT -> if (keypad.hasFocus()) {
                     val key = currentFocus
@@ -377,6 +386,13 @@ class SearchActivity : AppCompatActivity() {
         onlinePending = false
         onlineHits = emptyList()
         lastSections = emptyList()
+        if (selected == 4) {
+            header.text = "Online sources"
+            status.text = ""
+            empty.text = "Enter at least 3 characters to search online."
+            display(emptyList())
+            return
+        }
         header.text = listOf("Explore", "Movies", "Series", "Live TV")[selected]
         status.text = "Hold OK to save"
         renderRecents()
@@ -401,7 +417,7 @@ class SearchActivity : AppCompatActivity() {
         onlineHits = emptyList()
         onlinePending = false
         renderRows(text)
-        searchOnline(text, sections)
+        searchOnline(text)
     }
 
     private fun display(items: List<SearchResult>) {
@@ -415,9 +431,9 @@ class SearchActivity : AppCompatActivity() {
 
     private fun renderRows(text: String) {
         header.text = "Results for “$text”"
-        val mode = listOf(null, MODE_VOD, MODE_SERIES, MODE_LIVE)[selected]
+        val mode = listOf(null, MODE_VOD, MODE_SERIES, MODE_LIVE, null)[selected]
         val local = lastSections.flatMap { it.second }
-        val matches = (local + onlineHits).filter { mode == null || it.mode == mode }
+        val matches = (if (selected == 4) onlineHits else local).filter { mode == null || it.mode == mode }
             .distinctBy { it.mode to it.item.id }
         val needle = normalise(text)
         val ordered = matches.sortedBy {
@@ -429,37 +445,30 @@ class SearchActivity : AppCompatActivity() {
                 else -> 3
             }
         }
-        val capped = lastSections.any { it.second.size == LIMIT && (mode == null || it.second.first().mode == mode) }
+        val remote = if (selected == 4) emptyList() else onlineHits
+            .filter { mode == null || it.mode == mode }.distinctBy { it.mode to it.item.id }
+        val total = ordered.size + remote.size
+        val capped = selected != 4 && lastSections.any { it.second.size == LIMIT && (mode == null || it.second.first().mode == mode) }
         status.text = when {
             onlinePending -> "Searching online…"
-            ordered.isEmpty() -> ""
+            total == 0 -> ""
+            remote.isNotEmpty() -> "${ordered.size} local  /  ${remote.size} online"
             capped -> "Top ${ordered.size} matches"
             ordered.size == 1 -> "1 match"
             else -> "${ordered.size} matches"
         }
         empty.text = when {
             onlinePending -> "Looking for more titles…"
+            selected == 4 && text.length < 3 -> "Enter at least 3 characters to search online."
             mode != null && local.isNotEmpty() -> "No matches in this filter. Try All."
             else -> "No matches. Try fewer letters or a different spelling."
         }
-        display(ordered)
+        display(ordered + remote)
     }
 
-    /**
-     * The online fallback only runs when the provider catalogue has nothing for
-     * movies or series: it is a third-party scrape, so it is kept off the path of
-     * every ordinary search and only fires once typing settles.
-     */
-    private fun searchOnline(text: String, sections: List<Pair<String, List<SearchResult>>>) {
+    private fun searchOnline(text: String) {
         onlineJob?.cancel()
-        onlineHits = emptyList()
-        onlinePending = false
-        if (!Prefs.onlineEnabled(this) || text.length < 3 || selected == 3) return
-
-        val localTitles = sections
-            .filter { it.first == "Movies" || it.first == "Series" }
-            .sumOf { it.second.size }
-        if (localTitles > 0) return
+        if (!shouldSearchOnline(Prefs.onlineEnabled(this), text, selected == 3)) return
 
         val token = renderToken
         onlinePending = true
@@ -471,9 +480,16 @@ class SearchActivity : AppCompatActivity() {
             }
             if (isFinishing || token != renderToken) return@launch
             onlinePending = false
+            val artwork = lastSections.flatMap { it.second }.associateBy {
+                Triple(it.mode, normalise(Catalog.displayName(it.item.name)), ProviderTitleIndex.yearOf(it.item.name))
+            }
             onlineHits = hits.map { hit ->
+                val year = hit.year.toIntOrNull()?.takeIf { it in 1900..2099 }
+                val poster = hit.poster.ifBlank {
+                    if (year == null) "" else artwork[Triple(hit.mode, normalise(hit.name), year)]?.item?.icon.orEmpty()
+                }
                 SearchResult(
-                    Catalog.Item(hit.id, hit.name, ONLINE_CATEGORY, hit.poster, "hls"),
+                    Catalog.Item(hit.id, hit.name + year?.let { " - $it" }.orEmpty(), ONLINE_CATEGORY, poster, "hls"),
                     hit.mode
                 )
             }
@@ -707,3 +723,7 @@ class SearchActivity : AppCompatActivity() {
         fun intent(context: Context) = Intent(context, SearchActivity::class.java)
     }
 }
+
+
+internal fun shouldSearchOnline(enabled: Boolean, text: String, liveOnly: Boolean): Boolean =
+    enabled && !liveOnly && text.trim().length >= 3

@@ -1,0 +1,17 @@
+# Apply last. Use a separate pinned TLS listener for signed video only.
+services:
+  resolver:
+    environment:
+      MARQUEE_MEDIA_TLS: /media-tls
+      MARQUEE_MEDIA_IPS: "${MARQUEE_LAN_IP},${MARQUEE_TAIL_IP:?Set the server Tailscale IPv4}"
+      MARQUEE_STREAM_CACHE: /data/playback
+    volumes:
+      - type: bind
+        source: ${MARQUEE_MEDIA_CERT_DIR:-../marquee-media-tls}
+        target: /media-tls
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "${MARQUEE_LAN_IP}:8445:8445"
+      - "${MARQUEE_TAIL_IP}:8445:8445"

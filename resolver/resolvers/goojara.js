@@ -194,14 +194,18 @@ async function resolve(id, { preferred = null, allowFallback = true } = {}) {
       page.context().on('response', (response) => {
         const url = response.url();
         const type = (response.headers()['content-type'] || '').toLowerCase();
+        const mediaRedirect = response.request().resourceType() === 'media' &&
+          [301, 302, 303, 307, 308].includes(response.status());
+        if (!mediaRedirect && type.includes('text/html') && response.ok()) return;
         const media =
+          mediaRedirect ||
           /\.(mp4|m3u8|mpd)(\?|$)/i.test(url) ||
           /\/source\?/i.test(url) ||
           type.includes('mpegurl') ||
           type.startsWith('video/');
         if (!media || seen.has(url)) return;
         seen.add(url);
-        found.push({ url, status: response.status() });
+        found.push({ url, status: response.status(), mediaRedirect, received: Date.now() });
       });
 
       await page.goto(absolute(path), { waitUntil: 'domcontentloaded' });
@@ -223,6 +227,7 @@ async function resolve(id, { preferred = null, allowFallback = true } = {}) {
 
       for (const link of candidates) {
         for (let attempt = 1; attempt <= HOST_ATTEMPTS; attempt++) {
+        seen.clear();
         const before = found.length;
         // Same context, so the session cookies the page just minted come along.
         await page.goto(absolute(link.href), { waitUntil: 'domcontentloaded' }).catch(() => {});
@@ -238,6 +243,9 @@ async function resolve(id, { preferred = null, allowFallback = true } = {}) {
             if (fresh.some((row) => row.status === 410)) return [{ url: 'gone', status: 410 }];
             const playable = fresh.filter((row) => row.status === 200 || row.status === 206);
             if (playable.length) return playable;
+            // Verify the final response, even when Chromium stops at the media redirect.
+            const redirect = fresh.find((row) => row.mediaRedirect);
+            if (redirect && Date.now() - redirect.received > 1500) return [redirect];
             const fromVideo = await page.evaluate(() =>
               [...document.querySelectorAll('video')]
                 .map((video) => video.currentSrc || video.src)
@@ -278,7 +286,7 @@ async function resolve(id, { preferred = null, allowFallback = true } = {}) {
       const status = dead[0]?.status || lastStatus;
       throw new Error(
         status
-          ? `host reports the file is gone (${status})`
+          ? `upstream media unavailable (HTTP ${status})`
           : 'no media URL surfaced from any host'
       );
     },

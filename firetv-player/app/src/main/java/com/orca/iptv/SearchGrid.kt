@@ -14,13 +14,17 @@ internal class SearchGridAdapter(
     private val onClick: (SearchResult) -> Unit,
     private val onLongClick: (SearchResult) -> Unit,
     private val onFocus: (Int) -> Unit
-) : RecyclerView.Adapter<SearchGridAdapter.Holder>() {
+) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     private var rows = emptyList<SearchResult>()
     private var favorites = emptySet<String>()
 
     fun submit(items: List<SearchResult>) {
+        if (items == rows) return
+        val oldCount = itemCount
+        val append = rows.isNotEmpty() && items.size > rows.size && items.take(rows.size) == rows
         rows = items
-        notifyDataSetChanged()
+        heading = rows.indexOfFirst { Online.isOnline(it.item.id) }.takeIf { it > 0 } ?: -1
+        if (append) notifyItemRangeInserted(oldCount, itemCount - oldCount) else notifyDataSetChanged()
     }
 
     fun updateFavorites(keys: Set<String>) {
@@ -29,10 +33,19 @@ internal class SearchGridAdapter(
         notifyItemRangeChanged(0, itemCount, "favorites")
     }
 
-    override fun getItemCount() = rows.size
-    override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder {
+    private var heading = -1
+    fun isHeading(position: Int) = position >= 0 && position == heading
+    private fun row(position: Int) = rows[if (heading >= 0 && position > heading) position - 1 else position]
+    override fun getItemViewType(position: Int) = if (isHeading(position)) 1 else 0
+    override fun getItemCount() = rows.size + if (heading >= 0) 1 else 0
+    override fun onCreateViewHolder(parent: ViewGroup, type: Int): RecyclerView.ViewHolder {
         val context = parent.context
         fun dp(value: Int) = MarqueeUi.dp(context, value)
+        if (type == 1) {
+            val title = MarqueeUi.text(context, "Online sources", 19f, MarqueeUi.INK, MarqueeUi.medium())
+            title.setPadding(dp(8), dp(12), 0, dp(6))
+            return object : RecyclerView.ViewHolder(title) {}
+        }
         val root = LinearLayout(context).apply {
             layoutParams = RecyclerView.LayoutParams(-1, -2)
             orientation = LinearLayout.VERTICAL
@@ -47,6 +60,13 @@ internal class SearchGridAdapter(
             clipToOutline = true
         }
         frame.addView(art, FrameLayout.LayoutParams(-1, -1))
+        val fallback = MarqueeUi.text(context, "", 16f, MarqueeUi.INK, MarqueeUi.display()).apply {
+            gravity = Gravity.CENTER
+            maxLines = 4
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(6), dp(4), dp(6), dp(22))
+        }
+        frame.addView(fallback, FrameLayout.LayoutParams(-1, -1))
         val tag = MarqueeUi.text(context, "", 11f, MarqueeUi.INK, MarqueeUi.medium()).apply {
             gravity = Gravity.CENTER
             setPadding(dp(6), 0, dp(6), 0)
@@ -62,22 +82,34 @@ internal class SearchGridAdapter(
             setPadding(dp(4), dp(3), dp(3), 0)
         }
         root.addView(name, LinearLayout.LayoutParams(-1, dp(38)))
-        return Holder(root, frame, art, tag, name)
+        return Holder(root, frame, art, tag, name, fallback)
     }
 
-    override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) {
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int, payloads: MutableList<Any>) {
         if (payloads.isEmpty()) onBindViewHolder(holder, position)
-        else holder.label(rows[position])
+        else if (holder is Holder) holder.label(row(position))
     }
 
-    override fun onBindViewHolder(holder: Holder, position: Int) {
-        val result = rows[position]
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        if (holder !is Holder) return
+        val result = row(position)
         val channel = result.mode == MODE_LIVE
         holder.label(result)
         holder.art.scaleType = if (channel) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+        val online = Online.isOnline(result.item.id)
+        val year = YEAR.find(result.item.name)?.groupValues?.get(1)
+        val missing = online && result.item.icon.isBlank()
+        holder.fallback.visibility = if (missing) View.VISIBLE else View.GONE
+        if (missing) {
+            holder.fallback.text = Catalog.displayName(result.item.name)
+            holder.fallback.background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xff53202d.toInt(), 0xff17141a.toInt())
+            ).apply { cornerRadius = MarqueeUi.dp(holder.itemView.context, 5).toFloat() }
+        }
         holder.tag.text = when {
             channel -> "LIVE TV"
-            Online.isOnline(result.item.id) -> "ONLINE"
+            online -> if (year != null) "ONLINE  $year" else "ONLINE"
             result.mode == MODE_SERIES -> "SERIES"
             else -> ""
         }
@@ -90,13 +122,14 @@ internal class SearchGridAdapter(
         holder.paint(holder.itemView.isFocused)
     }
 
-    override fun onViewRecycled(holder: Holder) {
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        if (holder !is Holder) return
         holder.art.tag = null
         holder.art.setImageDrawable(null)
     }
 
     inner class Holder(root: View, private val frame: FrameLayout, val art: ImageView,
-                       val tag: TextView, private val name: TextView) : RecyclerView.ViewHolder(root) {
+                       val tag: TextView, private val name: TextView, val fallback: TextView) : RecyclerView.ViewHolder(root) {
         private val ring = MarqueeUi.fill(root.context, 0, 8, 3, MarqueeUi.INK)
         init {
             root.setOnFocusChangeListener { _, focused ->

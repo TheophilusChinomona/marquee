@@ -40,6 +40,9 @@ class HomeActivity : AppCompatActivity() {
     private var recommendationPage: RecommendationPage? = null
     private var recommendationProfile = ""
     private var screenVisible = false
+    private var basketballJob: Job? = null
+    private var basketballGames: List<BasketballGame>? = null
+    private var basketballProfile = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -164,7 +167,7 @@ class HomeActivity : AppCompatActivity() {
 
         val profileId = ProfileStore.activeId(this)
         val profileName = ProfileStore.active(this).name
-        val history = HistoryStore.all(this, profileId)
+        val history = HistoryStore.all(this, profileId).filterNot { it.id.startsWith("replay:") }
         val favorites = FavoriteStore.all(this, profileId)
         if (recommendationProfile != profileId) {
             recommendationProfile = profileId
@@ -259,8 +262,13 @@ class HomeActivity : AppCompatActivity() {
             if (rows != null && liveHost.parent === content && !liveHost.hasFocus()) liveRail(rows)
         }
 
+        val basketballHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(basketballHost)
+        renderBasketball(basketballHost, profileId)
+        loadBasketball(basketballHost, profileId)
+
         val forYou = Recommendations.forYou(this, profileId)
-        recommendationHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        recommendationHost =LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(recommendationHost)
         renderRecommendations(profileName, forYou.map { MarqueeCardItem(it.item, it.mode) })
 
@@ -417,6 +425,116 @@ class HomeActivity : AppCompatActivity() {
         })
     }
 
+    private fun basketballEnabled(): Boolean =
+        Prefs.onlineEnabled(this) && Prefs.resolverBase(this).isNotBlank()
+
+    /** Fetches off the main thread; swaps the row in only when it won't steal focus. */
+    private fun loadBasketball(host: LinearLayout, profileId: String) {
+        basketballJob?.cancel()
+        if (!basketballEnabled()) return
+        basketballJob = scope.launch {
+            val games = try {
+                withContext(Dispatchers.IO) { BasketballStore.games(applicationContext) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch
+            }
+            if (ProfileStore.activeId(this@HomeActivity) != profileId) return@launch
+            basketballGames = games
+            basketballProfile = profileId
+            // A focused row is left alone; the cache is picked up on the next render.
+            if (host.parent === content && !host.hasFocus() && basketballEnabled()) {
+                renderBasketball(host, profileId)
+            }
+        }
+    }
+
+    private fun renderBasketball(host: LinearLayout, profileId: String) {
+        host.removeAllViews()
+        if (!basketballEnabled() || basketballProfile != profileId) return
+        val games = basketballGames.orEmpty().filter { it.playable }.take(12)
+        if (games.isEmpty()) return
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(48), dp(8), dp(48), dp(8))
+        }
+        header.addView(MarqueeUi.text(this, "Basketball replays", 22f, MarqueeUi.INK, MarqueeUi.medium()))
+        header.addView(MarqueeUi.text(this, "Spoiler-free", 16f, MarqueeUi.SAND, MarqueeUi.body()),
+            LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(16) })
+        header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        val seeAll = chip("See all") { startActivity(BasketballActivity.intent(this)) }.apply {
+            id = View.generateViewId()
+        }
+        header.addView(seeAll,
+            LinearLayout.LayoutParams(-2, dp(34)))
+        host.addView(header, LinearLayout.LayoutParams(-1, -2))
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(44), dp(4), dp(44), dp(10))
+            clipChildren = false
+        }
+        games.forEach { game ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                isFocusable = true
+                id = View.generateViewId()
+                nextFocusUpId = seeAll.id
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                background = MarqueeUi.focusSelector(context, MarqueeUi.VELVET, MarqueeUi.VELVET2, 8, 2, MarqueeUi.INK, strokeOnNormal = false)
+                setOnFocusChangeListener { v, focused ->
+                    if (focused) seeAll.nextFocusDownId = v.id
+                    MarqueeUi.scaleOnFocus(v, 1.025f) }
+                setOnClickListener { BasketballActivity.play(this@HomeActivity, game) }
+                setOnLongClickListener {
+                    val saved = runCatching { BasketballStore.favorite(this@HomeActivity, game) }.getOrNull()
+                    if (saved != null) Toast.makeText(this@HomeActivity,
+                        if (saved) "Saved to favourites" else "Removed from favourites", Toast.LENGTH_SHORT).show()
+                    true
+                }
+            }
+            val sub = listOf(game.league, BasketballActivity.shortDate(game.date)).filter { it.isNotBlank() }.joinToString("  ·  ")
+            val tag = MarqueeUi.text(this, sub, 13f, MarqueeUi.SAND, MarqueeUi.medium()).apply {
+                maxLines = 1
+            }
+            val title = MarqueeUi.text(this, spoilerFree(game.matchup), 17f, MarqueeUi.INK, MarqueeUi.medium()).apply {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            card.addView(tag)
+            card.addView(title, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+            row.addView(card, LinearLayout.LayoutParams(dp(220), dp(96)).apply { marginEnd = dp(8) })
+        }
+        val scroller = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isFocusable = false
+            clipChildren = false
+            clipToPadding = false
+            addView(row)
+        }
+        host.addView(scroller, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun chip(label: String, click: () -> Unit): TextView =
+        MarqueeUi.text(this, label, 15f, MarqueeUi.INK, MarqueeUi.medium()).apply {
+            gravity = Gravity.CENTER
+            isFocusable = true
+            setPadding(dp(14), 0, dp(14), 0)
+            background = MarqueeUi.focusSelector(context, 0xCC252525.toInt(), MarqueeUi.INK, 6)
+            setTextColor(MarqueeUi.textColors(MarqueeUi.INK, MarqueeUi.GROUND))
+            setOnFocusChangeListener { v, _ -> MarqueeUi.scaleOnFocus(v, 1.04f) }
+            setOnClickListener { click() }
+        }
+
+    /** Drops anything score-shaped ("102-99") so a card never gives the result away. */
+    private fun spoilerFree(matchup: String): String =
+        matchup.replace(Regex("""\(?\b\d{1,3}\s*[-–:]\s*\d{1,3}\b\)?"""), "").replace(Regex("\\s{2,}"), " ").trim()
+
     private fun refreshRecommendations() {
         recommendationJob?.cancel()
         if (!screenVisible || !Prefs.onlineEnabled(this) || Prefs.resolverBase(this).isBlank()) return
@@ -443,6 +561,7 @@ class HomeActivity : AppCompatActivity() {
     override fun onStop() {
         screenVisible = false
         recommendationJob?.cancel()
+        basketballJob?.cancel()
         super.onStop()
     }
 

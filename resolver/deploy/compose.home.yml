@@ -1,0 +1,21 @@
+# Use alongside docker-compose.yml with Docker Compose 2.24.4 or newer.
+services:
+  resolver:
+    ports: !override
+      - "${MARQUEE_LAN_IP:?Set the LAN IPv4 address}:8099:8099"
+    environment:
+      RESOLVER_TOKEN: ${RESOLVER_TOKEN:?Set a private household token}
+      RESOLVER_STREAM_SECRET: ${RESOLVER_STREAM_SECRET:?Set a separate signing key}
+      MARQUEE_REPLAY_LISTINGS: "${MARQUEE_REPLAY_LISTINGS:-0}"
+    labels:
+      traefik.enable: "false"
+    mem_limit: 1500m
+    cpus: 2
+    pids_limit: 512
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "3"

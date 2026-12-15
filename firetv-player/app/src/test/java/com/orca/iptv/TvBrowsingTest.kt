@@ -39,12 +39,23 @@ class TvBrowsingTest {
         assertEquals("Atlanta Hawks vs Washington Wizards", channelLabel(name))
         assertEquals(time - 3_600_000L, game.tip)
         assertTrue(game.currentWindow(time))
+        assertTrue(game.scheduledNow(time))
+        assertFalse(game.scheduledNow(time - 7_200_000))
+        assertFalse(game.scheduledNow(time + 14_400_000))
+        assertFalse(LiveChoices.Game("A vs B", null).scheduledNow(time))
         assertFalse(game.currentWindow(time + 86_400_000L))
         assertEquals("Cavaliers vs 76ers", channelLabel("US| NBA LIVE [BG] 01 [Cavaliers vs 76ers (76ers In_Arena) (2026-11-06 19:30:00)]"))
         assertTrue(LiveChoices.eventSlot("US| NBA LIVE [KM] 10 [EVENT ONLY]"))
         assertNull(LiveChoices.game("US| NBA LIVE [KM] 10 [EVENT ONLY]", time))
         assertNull(LiveChoices.game("US| WNBA GAME 02 [name]", time))
         assertFalse(LiveChoices.eventSlot("US| NBA TV FHD"))
+    }
+
+    @Test fun allowRetryWhenProviderHasNoEpisodes() {
+        val account = Creds("server", "user", "pass")
+        val cache = ProviderCache<String>(1, 60_000) { it.isNotEmpty() }
+        assertEquals("", cache.get(account, "1") { "" })
+        assertEquals("episodes", cache.get(account, "1") { "episodes" })
     }
 
     @Test fun cacheSeparatesAccountsAndRetriesFailures() {

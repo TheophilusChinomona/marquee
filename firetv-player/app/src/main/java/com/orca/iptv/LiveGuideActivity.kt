@@ -79,7 +79,8 @@ class LiveGuideActivity : AppCompatActivity() {
     private var freshNba: Catalog.Section? = null
     private var nbaFetched = 0L
     private var nbaJob: kotlinx.coroutines.Job? = null
-    private var allFeeds = false
+    private enum class SportsPage { NOW, SCHEDULE, FEEDS }
+    private var sportsPage = SportsPage.NOW
     private var loadedProfile = ""
     private var currentCategory: Catalog.Section? = null
     private var categoryOverlay: FrameLayout? = null
@@ -405,14 +406,16 @@ class LiveGuideActivity : AppCompatActivity() {
             shortcut(if (selected.id in LiveChoices.pins(this)) "★  Unpin" else "☆  Pin first") { togglePin(selected) }
         }
         if (LiveChoices.nba(selected)) {
-            shortcut(if (allFeeds) "Games" else "All feeds") { applyCategory(selected, !allFeeds) }
+            if (sportsPage != SportsPage.NOW) shortcut("Now") { applyCategory(selected) }
+            if (sportsPage != SportsPage.SCHEDULE) shortcut("Schedule") { applyCategory(selected, SportsPage.SCHEDULE) }
+            if (sportsPage != SportsPage.FEEDS) shortcut("All feeds") { applyCategory(selected, SportsPage.FEEDS) }
         } else {
             sections.firstOrNull(LiveChoices::nba)?.let { nba -> shortcut("USA NBA") { applyCategory(nba) } }
         }
         if (selected?.id != FAVORITES_ID) {
             favoriteSection()?.let { saved -> shortcut("★  My channels") { applyCategory(saved) } }
         }
-        if (selected != null) shortcut("All channels") { applyCategory(null) }
+        if (selected != null && !LiveChoices.nba(selected)) shortcut("All channels") { applyCategory(null) }
         if (selected == null && favorites.isEmpty()) {
             shortcuts.addView(MarqueeUi.text(this, "Hold OK to save a channel", 14f, MarqueeUi.SAND).apply {
                 setPadding(dp(16), 0, 0, 0)
@@ -420,8 +423,8 @@ class LiveGuideActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyCategory(section: Catalog.Section?, feeds: Boolean = false) {
-        allFeeds = feeds
+    private fun applyCategory(section: Catalog.Section?, page: SportsPage = SportsPage.NOW) {
+        sportsPage = page
         currentCategory = section
         val nba = LiveChoices.nba(section)
         val time = System.currentTimeMillis()
@@ -449,7 +452,9 @@ class LiveGuideActivity : AppCompatActivity() {
 
     private fun showChannels(items: List<Catalog.Item>, nba: Boolean) {
         val time = System.currentTimeMillis()
-        val games = if (nba && !allFeeds) LiveChoices.games(items, time) else emptyList()
+        val allFeeds = sportsPage == SportsPage.FEEDS
+        val schedule = sportsPage == SportsPage.SCHEDULE
+        val games = if (nba && !allFeeds) LiveChoices.games(items, time, schedule) else emptyList()
         val channels = when {
             nba && !allFeeds -> games + items.filter { it.name.contains("NBA TV", ignoreCase = true) }
             else -> items.filter { LiveChoices.visible(it, time) }
@@ -475,8 +480,9 @@ class LiveGuideActivity : AppCompatActivity() {
         if (nba && !allFeeds) {
             categoryButton.text = when {
                 freshNba == null && nbaJob?.isActive == true -> "USA NBA  ·  Checking games…"
-                games.isEmpty() -> "USA NBA  ·  No listed games  ▾"
-                else -> "USA NBA  ·  Games  ▾"
+                schedule -> "USA NBA  ·  Schedule  ▾"
+                games.isEmpty() -> "USA NBA  ·  No games now  ▾"
+                else -> "USA NBA  ·  Now  ▾"
             }
         }
         list.scrollToPosition(0)

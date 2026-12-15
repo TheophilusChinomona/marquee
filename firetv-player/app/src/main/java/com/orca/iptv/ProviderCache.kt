@@ -4,7 +4,9 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 
 /** IO threads share a pending provider request when OK follows a preview. */
-internal class ProviderCache<T>(private val capacity: Int, private val lifetimeMs: Long) {
+internal class ProviderCache<T>(private val capacity: Int, private val lifetimeMs: Long,
+    private val keep: (T) -> Boolean = { true }
+) {
     private data class Entry<T>(val started: Long, val task: FutureTask<T>)
     private val entries = LinkedHashMap<Pair<Creds, String>, Entry<T>>(capacity, .75f, true)
 
@@ -19,7 +21,9 @@ internal class ProviderCache<T>(private val capacity: Int, private val lifetimeM
         }
         entry.task.run()
         try {
-            return entry.task.get()
+            val result = entry.task.get()
+            if (!keep(result)) synchronized(entries) { if (entries[key] === entry) entries.remove(key) }
+            return result
         } catch (error: ExecutionException) {
             synchronized(entries) { if (entries[key] === entry) entries.remove(key) }
             throw error.cause ?: error

@@ -86,7 +86,7 @@ class XtreamClient(server: String, private val user: String, private val pass: S
     private val account = Creds(server, user, pass)
     private companion object {
         val sports = ProviderCache<List<Catalog.Item>>(1, 90_000)
-        val shows = ProviderCache<SeriesDetails>(3, 180_000)
+        val shows = ProviderCache<SeriesDetails>(3, 180_000) { it.seasons.isNotEmpty() }
         val movies = ProviderCache<MovieDetails>(32, 300_000)
         val seriesShelves = ProviderCache<List<Stream>>(1, 120_000)
     }
@@ -166,11 +166,27 @@ class XtreamClient(server: String, private val user: String, private val pass: S
         val url = "$base/player_api.php?$auth&action=get_series_info&series_id=${enc(seriesId)}"
         val root = JSONObject(fetch(url))
         val info = root.optJSONObject("info") ?: JSONObject()
-        val episodes = root.optJSONObject("episodes") ?: JSONObject()
-
+        // Some servers encode consecutive season keys as arrays, others as objects.
+        val grouped = linkedMapOf<Int, JSONArray>()
+        fun collect(raw: Any?, fallback: Int) {
+            when (raw) {
+                is JSONArray -> for (i in 0 until raw.length()) {
+                    val child = raw.opt(i)
+                    collect(child, if (child is JSONArray) i else fallback)
+                }
+                is JSONObject -> if (raw.has("id")) {
+                    grouped.getOrPut(raw.optInt("season", fallback)) { JSONArray() }.put(raw)
+                } else {
+                    for (key in raw.keys()) {
+                        val child = raw.opt(key)
+                        collect(child, if (child is JSONObject && child.has("id")) fallback else key.toIntOrNull() ?: fallback)
+                    }
+                }
+            }
+        }
+        collect(root.opt("episodes"), 1)
         val seasons = ArrayList<SeasonDetails>()
-        for (seasonKey in episodes.keys()) {
-            val array = episodes.optJSONArray(seasonKey) ?: continue
+        for ((seasonNumber, array) in grouped) {
             val list = ArrayList<EpisodeDetails>(array.length())
             for (i in 0 until array.length()) {
                 val o = array.optJSONObject(i) ?: continue
@@ -180,7 +196,7 @@ class XtreamClient(server: String, private val user: String, private val pass: S
                 list.add(
                     EpisodeDetails(
                         id = id,
-                        season = o.optInt("season", seasonKey.toIntOrNull() ?: 0),
+                        season = o.optInt("season", seasonNumber),
                         number = o.optInt("episode_num", i + 1),
                         title = o.optString("title"),
                         ext = o.optString("container_extension", "mp4").ifBlank { "mp4" },
@@ -193,7 +209,7 @@ class XtreamClient(server: String, private val user: String, private val pass: S
                 )
             }
             if (list.isNotEmpty()) {
-                seasons.add(SeasonDetails(seasonKey.toIntOrNull() ?: 0, list.sortedBy { it.number }))
+                seasons.add(SeasonDetails(seasonNumber, list.sortedBy { it.number }))
             }
         }
         seasons.sortBy { it.number }

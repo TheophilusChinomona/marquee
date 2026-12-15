@@ -1,5 +1,6 @@
 package com.orca.iptv
 
+import androidx.core.widget.doAfterTextChanged
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -126,16 +127,6 @@ class SeriesActivity : AppCompatActivity() {
 
         progress = ProgressBar(this).apply { visibility = View.GONE }
         root.addView(progress, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.CENTER
-        ))
-
-        status = MarqueeUi.text(this, "", 16f, MarqueeUi.SAND, MarqueeUi.body()).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(24), dp(16), dp(24), dp(16))
-        }
-        root.addView(status, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.CENTER
@@ -276,6 +267,13 @@ class SeriesActivity : AppCompatActivity() {
             LinearLayout.LayoutParams.WRAP_CONTENT
         ))
 
+        status = MarqueeUi.text(this, "", 16f, MarqueeUi.SAND).apply {
+            setPadding(dp(48), 0, dp(48), 0)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        status.doAfterTextChanged { status.visibility = if (it.isNullOrBlank()) View.GONE else View.VISIBLE }
+        section.addView(status, LinearLayout.LayoutParams(-1, -2))
         val detail = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(48), dp(8), dp(48), dp(6))
@@ -321,6 +319,9 @@ class SeriesActivity : AppCompatActivity() {
     private fun load(seriesId: String) {
         progress.visibility = View.VISIBLE
         status.text = ""
+        status.visibility = View.GONE
+        seasonButton.visibility = View.GONE
+        playButton.isEnabled = false
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -331,12 +332,7 @@ class SeriesActivity : AppCompatActivity() {
             progress.visibility = View.GONE
             val data = result.getOrNull()
             if (data == null) {
-                val error = result.exceptionOrNull()
-                status.text = if (error != null) {
-                    "Could not load series: ${error.message}"
-                } else {
-                    "Nothing playable for this series right now."
-                }
+                offerRetry("Couldn’t load this series.")
                 return@launch
             }
             details = data
@@ -369,12 +365,24 @@ class SeriesActivity : AppCompatActivity() {
         ImageLoader.load(data.backdrop.ifBlank { data.poster }, backdrop)
     }
 
+    private fun offerRetry(message: String) {
+        status.visibility = View.VISIBLE
+        status.text = message
+        seasonButton.visibility = View.GONE
+        playButton.text = "Retry"
+        playButton.isEnabled = true
+        playButton.setOnClickListener { load(seriesId) }
+        playButton.requestFocus()
+    }
+
     private fun renderSeasons(data: XtreamClient.SeriesDetails) {
         if (data.seasons.isEmpty()) {
-            status.text = "No episodes found."
-            seasonButton.visibility = View.GONE
+            offerRetry("No episodes available from this provider.")
             return
         }
+        seasonButton.visibility = View.VISIBLE
+        playButton.isEnabled = true
+        playButton.setOnClickListener { playFirstEpisode() }
         playButton.nextFocusDownId = seasonButton.id
         listButton.nextFocusDownId = seasonButton.id
         seasonButton.nextFocusUpId = playButton.id
@@ -752,7 +760,7 @@ class SeriesActivity : AppCompatActivity() {
     }
 
     private fun updatePlayButtonLabel() {
-        if (!::playButton.isInitialized) return
+        if (!::playButton.isInitialized || details?.seasons.isNullOrEmpty()) return
         val resume = resumeEntry
         playButton.text = if (resume != null) "▶  Resume" else "▶  Play"
     }

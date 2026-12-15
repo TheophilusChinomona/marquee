@@ -17,6 +17,7 @@ internal object LiveChoices {
     fun eventSlot(name: String) = slot.containsMatchIn(name)
 
     data class Game(val teams: String, val tip: Long?) {
+        fun scheduledNow(now: Long) = tip != null && now - tip in 0L..14_400_000L
         fun currentWindow(now: Long) = tip == null || now - tip in -86_400_000L..14_400_000L
         fun label(now: Long) = when {
             tip == null -> "Game time unknown"
@@ -42,8 +43,8 @@ internal object LiveChoices {
             .minByOrNull { kotlin.math.abs(it - now) })
     }
 
-    fun games(items: List<Catalog.Item>, now: Long): List<Catalog.Item> = items.mapNotNull { item ->
-        game(item.name, now)?.takeIf { it.currentWindow(now) }?.let { item to it }
+    fun games(items: List<Catalog.Item>, now: Long, schedule: Boolean = false): List<Catalog.Item> = items.mapNotNull { item ->
+        game(item.name, now)?.takeIf { if (schedule) it.currentWindow(now) else it.scheduledNow(now) }?.let { item to it }
     }.sortedBy { it.second.tip ?: Long.MAX_VALUE }.map { it.first }
 
     fun visible(item: Catalog.Item, now: Long): Boolean =

@@ -116,6 +116,13 @@ impl NativePlayer {
             player.option("title", "Marquee")?;
         }
         if window_id != 0 {
+            #[cfg(target_os = "linux")]
+            {
+                // Only X11 outputs can embed into this XID. Auto can pick
+                // Wayland or SDL and silently put video in a second window.
+                player.option("vo", "gpu,x11")?;
+                player.option("gpu-context", "x11egl")?;
+            }
             player.option("wid", &window_id.to_string())?;
         }
         if unsafe { (player.api.initialize)(handle.as_ptr()) } < 0 {

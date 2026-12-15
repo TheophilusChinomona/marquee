@@ -25,6 +25,7 @@ An optional **online library** connection is owned entirely by Rust (`online.rs`
 | `online_disconnect()` | Clears the online session and keyring entry without touching IPTV state or cached metadata. |
 | `online_check()` | Re-verifies the resolver `/health` for the connected session and returns `OnlineStatus` (`connected`, `baseUrl`, `credentialStatus`, `warning`, `developmentImport`). No secrets or signed URLs. |
 | `online_import_development({ baseUrl, remember })` | Debug-only: reads `CLIENT_ID`/`CLIENT_SECRET` from the main checkout `.env` (via `git rev-parse --git-common-dir`) and connects. |
+| `basketball_replays()` | Lists up to 50 games as `{ media, date, league, playable }`. Uses the active profile for resume. The resolver handles opaque game IDs via `/replays/basketball/resolve`. Game page URLs stay out of the frontend. |
 | `online_search({ query })` | Searches the resolver (3–200 chars) and returns namespaced `MediaItem[]`; disabled when not connected. |
 | `provider_connect({ baseUrl, username, password, remember })` | Stops/saves active playback, authenticates Xtream account, stores credentials in OS keyring when `remember=true` (or falls back explicitly to `session` status with warning—never plaintext). |
 | `provider_disconnect()` | Stops/saves active playback, cancels refresh, clears session and OS keyring entry; retains cached library for explicit offline browsing. |
@@ -54,4 +55,4 @@ Frontend listeners register before initiating actions, unlisten on unmount, and 
 - Initial 1280×800, minimum 900×600, native OS title bar and decorations.
 - `tauri-plugin-window-state` persists size/position/fullscreen, paired with a startup monitor-intersection guard so the window never restores offscreen.
 - Windows uses an embedded native child surface (`HWND` `STATIC` child positioned between the 80px header and 180px control bar) attached to dynamically loaded `libmpv-2.dll` (mpv 0.42.0 LGPL) via `libloading`. The child surface is hidden while browsing and destroyed on window close.
-- Linux X11/XWayland/Wayland native surface embedding remains an open platform gate pending a Linux display host.
+- Linux X11 and XWayland use a child XID owned by the UI thread. Native Wayland requests a separate libmpv output window.

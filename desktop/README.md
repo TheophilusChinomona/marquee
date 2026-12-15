@@ -6,14 +6,20 @@ Marquee can also connect to a **Marquee Resolver** online library independently 
 
 > No provider credentials, real stream URLs, or sample catalogues are bundled in native desktop builds.
 
+## Finding something to watch
+
+Open **Categories** in Movies, Series or Live TV to search the complete category list. Star categories to keep them near the front. Pins live on this device and are specific to the current profile, provider and section.
+
+With an online library connected, **Replays** shows full basketball games without scores. Select a team to follow it on this profile. The **Following** filter lists its games. Select **Watch game** or **Resume game** to play. An unavailable game can be retried after refreshing the listings. The resolver operator must enable basketball listings. See the [media setup guide](../resolver/deploy/MEDIA.md).
+
 ## Online Library
 
 Connecting to an online library requires a resolver URL and a Cloudflare Access service token (`CLIENT_ID` / `CLIENT_SECRET`). It is completely separate from IPTV setup:
 
-- Choose **Online Library** in setup (or **Settings → Online Library**) and enter the resolver URL, client ID, and client secret.
+- Choose **Online Library** in setup (or **Settings → Online Library**) and enter the HTTPS resolver URL, Cloudflare client ID and client secret. If the resolver requires its own bearer token, enter it in **Resolver token**.
 - Credentials live only in Rust and the OS keyring; if the secret store is unavailable Marquee reports a session-only login instead of writing secrets to disk. Logout clears them.
 - Search is the entry point: type at least 3 characters to find movies and series online. Saved titles appear under My List, and progress/resume works per profile.
-- Every playback start and every episode change re-resolves a fresh stream URL; signed URLs are never persisted.
+- The desktop app requests a playback URL for each start or episode change. The resolver can reuse verified upstream links. Where the server advertises a private media route over HTTPS, signed MP4 requests use its pinned certificate and private network addresses. Connect to your home network or Tailscale to use this feature. Other stream formats retain the existing delivery path.
 - Development builds can import credentials from the main checkout's `.env` (located via `git rev-parse --git-common-dir`) through **Connect using local development credentials** instead of typing them.
 
 Online identity is namespaced by the normalized resolver address, so switching resolvers never exposes another server's saved titles.
@@ -101,7 +107,7 @@ npx tauri build --config src-tauri/tauri.linux.conf.json --bundles deb,appimage
 ## Platform Notes & Known Limits
 
 - **Embedded playback runtime**: Windows bundles pinned `libmpv-2.dll` (mpv 0.42.0 LGPL); see `resources/THIRD_PARTY_NOTICES.md`.
-- **Linux display modes**: Linux X11/XWayland/Wayland surface embedding is still pending native Linux display verification (see `VALIDATION.md`).
+- **Linux display modes**: X11 and XWayland use an embedded video window. Native Wayland lets libmpv open its own window. To request the embedded layout on a Wayland desktop with XWayland available, launch with `GDK_BACKEND=x11`.
 - **Desktop updates**: Installed release builds check on startup and offer **Update and restart**. You can also check in **Settings → About Marquee**. Windows NSIS and Linux AppImage support signed in-app installation; Debian users download and install the new `.deb` manually. Background network failures never block app startup. Development builds and browser previews do not check production updates.
 - **First updater-enabled installation**: Existing `0.1.0` builds have no updater. Download and install an updater-enabled release once; later releases appear in the app. Installation saves playback and restarts Marquee only after you choose to update.
 - **Troubleshooting**: If playback reports *"Player runtime unavailable"*, re-run `scripts/setup-mpv.ps1` (Windows) or install `libmpv2` / re-run `scripts/setup-mpv.sh` (Linux).

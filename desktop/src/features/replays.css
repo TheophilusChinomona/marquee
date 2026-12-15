@@ -1,6 +1,3 @@
-.desktop-app .app-header .brand{display:inline-flex;gap:8px;align-items:center;font:900 24px/1 Georgia,serif;letter-spacing:-1.5px;color:#fff}
-.desktop-app .app-header .brand svg{width:31px}
-.desktop-app .app-header{background:linear-gradient(180deg,#09090bef,#101013f2);border-bottom:1px solid #ffffff10}
 .desktop-app .main-scroll{scrollbar-color:#45454c transparent}
 .desktop-app .hero-name{max-width:18ch;text-wrap:balance}
 .desktop-app .hero-content .hero-actions{gap:12px}
@@ -33,6 +30,6 @@
 .courtside-mini{padding-block:28px;background:none}
 .courtside-mini .court-heading h2{font-size:32px}
 .courtside-mini .court-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
-@media(max-width:1050px){.courtside-mini .court-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.courtside-mini article:nth-child(3){display:none}.desktop-app .app-header .brand{font-size:20px}.desktop-app .app-header nav{gap:10px}}
+@media(max-width:1050px){.courtside-mini .court-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.courtside-mini article:nth-child(3){display:none}}
 @media(max-width:700px){.courtside-mini .court-grid{grid-template-columns:1fr}.court-heading{flex-wrap:wrap}}
 .desktop-app .native-player-top,.desktop-app .native-player-bottom{background:#0b0b0d}

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Globe, Radio, Search, Settings, UserRound } from 'lucide-react';
+import { ChevronDown, ChevronRight, Globe, Search, Settings, UserRound } from 'lucide-react';
 import type { Profile } from '../api/types';
 
 export type NavPage =
@@ -19,7 +19,6 @@ interface HeaderProps {
   onlineAvailable?: boolean;
   iptvAvailable?: boolean;
   page: NavPage;
-  hasDetail: boolean;
   activeProfile?: Profile;
   profileMenuOpen: boolean;
   onToggleProfileMenu: () => void;
@@ -30,7 +29,6 @@ export default function Header({
   onlineAvailable = false,
   iptvAvailable = true,
   page,
-  hasDetail,
   activeProfile,
   profileMenuOpen,
   onToggleProfileMenu,
@@ -45,17 +43,22 @@ export default function Header({
         onClick={() => onNavigate('Home')}
         aria-label="Marquee home"
       >
-        <svg viewBox="0 0 40 32" width="34" aria-hidden="true"><path fill="#e8132b" d="M0 32V0h8l12 14L32 0h8v32l-9-6V14L20 27 9 14v12z"/><path fill="#aa0c20" d="M9 14 0 0h8l12 14v13z"/></svg>MARQUEE
+        <svg viewBox="0 0 40 34" width="36" aria-hidden="true">
+          <path fill="#970c1d" d="M0 0v34l12-8V6zM40 0v34l-12-8V6z" />
+          <path fill="#e91831" d="M0 0l12 6 8 9 8-9 12-6-20 30z" />
+          <path fill="#ff3340" d="M0 0l12 6 8 9-4 8z" />
+          <path fill="#bd1022" d="M40 0L20 30l-4-7L28 6z" />
+        </svg>MARQUEE
       </button>
       <nav aria-label="Main navigation">
         {MAIN_NAV.filter((item) => item === 'Replays' ? onlineAvailable : iptvAvailable || !['Movies', 'Series', 'Live TV'].includes(item)).map((item) => (
           <button
             type="button"
             key={item}
-            className={page === item && !hasDetail ? 'active' : ''}
+            aria-current={page === item ? 'page' : undefined}
+            className={page === item ? 'active' : ''}
             onClick={() => onNavigate(item)}
           >
-            {item === 'Live TV' && <Radio size={13} />}
             {item}
           </button>
         ))}
@@ -64,11 +67,12 @@ export default function Header({
         <button
           type="button"
           className={`icon-button search-trigger ${page === 'Search' ? 'active' : ''}`}
+          title="Search (Ctrl+K)"
+          aria-keyshortcuts="Control+k Meta+k"
           aria-label="Search"
           onClick={() => onNavigate('Search')}
         >
-          <Search size={19} />
-          <span className="shortcut">Ctrl K</span>
+          <Search size={22} strokeWidth={1.7} />
         </button>
         <span className="header-divider" />
         <div className="profile-control">
@@ -79,7 +83,7 @@ export default function Header({
             aria-expanded={profileMenuOpen}
             aria-label={`Profile menu (${profileName})`}
           >
-            <span className="mini-avatar" aria-hidden="true">
+            <span className="mini-avatar" data-avatar={activeProfile?.avatar} aria-hidden="true">
               {profileName.slice(0, 1).toUpperCase()}
             </span>
             <span>{profileName}</span>

@@ -30,6 +30,7 @@ import Settings from './features/Settings';
 import { UpdatesProvider, UpdateNotice } from './features/DesktopUpdates';
 import { useLatestRequest } from './hooks/useLatestRequest';
 import './App.css';
+import './shell.css';
 
 const PreviewApp = lazy(() => import('./PreviewApp'));
 
@@ -56,7 +57,18 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
   } | null>(null);
   const activeRefreshIdRef = useRef<string | null>(null);
   const favReq = useLatestRequest();
+  const origin = useRef<HTMLElement | null>(null);
+  const detailPane = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (selectedRef) {
+      detailPane.current?.focus({ preventScroll: true });
+    } else if (origin.current) {
+      origin.current.focus({ preventScroll: true });
+      origin.current = null;
+    }
+  }, [selectedRef]);
 
   const notify = useCallback((message: string) => setToast(message), []);
 
@@ -185,8 +197,7 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        setSelectedRef(null);
-        setPage('Search');
+        go('Search');
       }
     };
     window.addEventListener('keydown', onKey);
@@ -278,6 +289,10 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
     state.profiles.find((p) => p.id === state.activeProfileId) ?? state.profiles[0];
 
   function go(next: NavPage) {
+    origin.current = null;
+    if (next === 'Search') {
+      requestAnimationFrame(() => scroller.current?.querySelector<HTMLInputElement>('input')?.focus());
+    }
     setPage(next);
     setSelectedRef(null);
     setProfileMenu(false);
@@ -319,8 +334,10 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
   }
 
   function handleSelectItem(item: MediaItem) {
+    if (!selectedRef && document.activeElement instanceof HTMLElement) {
+      origin.current = document.activeElement;
+    }
     setSelectedRef(item.ref);
-    scroller.current?.scrollTo({ top: 0 });
   }
 
   function handleStartPlayback(ref: MediaRef, episodeId?: string, resume = true) {
@@ -374,7 +391,6 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
         onlineAvailable={state.online?.connected}
         iptvAvailable={Boolean(state.connected || state.cacheStatus.hasCatalogue)}
         page={page}
-        hasDetail={Boolean(selectedRef)}
         activeProfile={activeProfile}
         profileMenuOpen={profileMenu}
         onToggleProfileMenu={() => setProfileMenu((v) => !v)}
@@ -410,20 +426,24 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
         </div>
       )}
 
-      <main ref={scroller} className="main-scroll">
-        {selectedRef ? (
+      {selectedRef && (
+        <main key={mediaKey(selectedRef)} ref={detailPane} tabIndex={-1} className="main-scroll detail-pane">
           <Details
             api={api}
             itemRef={selectedRef}
-            backLabel={page === 'Home' ? 'browse' : page.toLowerCase()}
+            backLabel={page}
             savedKeys={savedKeys}
             onBack={() => setSelectedRef(null)}
             onSelect={handleSelectItem}
             onPlay={handleStartPlayback}
             onToggleSave={(item) => void handleToggleSave(item)}
           />
-        ) : page === 'Home' ? (
+        </main>
+      )}
+      <main ref={scroller} className="main-scroll" hidden={!!selectedRef}>
+        {page === 'Home' ? (
           <Home
+            visible={!selectedRef && !activePlayer}
             api={api}
             profileId={state.activeProfileId}
             refreshStamp={refreshStamp}
@@ -459,6 +479,7 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
             dense={state.settings.compactLibrary}
             savedKeys={savedKeys}
             onSelect={handleSelectItem}
+            onPlayMovie={(item) => handleStartPlayback(item.ref, undefined, true)}
             onPlayLive={(item) => handleStartPlayback(item.ref, undefined, false)}
             onToggleSave={(item) => void handleToggleSave(item)}
           />
@@ -555,7 +576,7 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
         </div>
       )}
 
-      {resolving && <div className="resolving-overlay" role="status"><div className="playback-start"><span aria-hidden="true" />{lastPlayArgs?.ref.id.includes(':/replay') ? 'Preparing game replay?' : lastPlayArgs?.ref.id.startsWith('online:') ? 'Finding a stream?' : 'Starting playback?'}</div></div>}
+      {resolving && <div className="resolving-overlay" role="status"><div className="playback-start"><span aria-hidden="true" />{lastPlayArgs?.ref.id.includes(':/replay') ? 'Preparing game replay...' : lastPlayArgs?.ref.id.startsWith('online:') ? 'Finding a stream...' : 'Starting playback...'}</div></div>}
 
       {activePlayer && (
         <Player

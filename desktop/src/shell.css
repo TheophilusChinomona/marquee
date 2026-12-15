@@ -1,0 +1,75 @@
+.desktop-app {
+  --gutter: clamp(26px, 3.15vw, 84px);
+  --pad: var(--gutter);
+  --serif: 'DM Serif Display', Georgia, serif;
+  --red: #ed1834;
+  color: #f9f7f2;
+}
+.desktop-app .app-header {
+  background: #09090b;
+  height: clamp(60px, 4.6vw, 84px);
+  gap: clamp(26px, 5.4vw, 112px);
+  border-bottom: 1px solid #ffffff0a;
+}
+.app-header .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .45em;
+  font: 400 clamp(21px, 2.15vw, 40px)/1 var(--serif);
+  color: #fffaf3;
+  letter-spacing: -.025em;
+}
+.app-header .brand svg { width: 1.25em }
+.desktop-app .app-header nav { gap: clamp(18px, 3.3vw, 68px) }
+.desktop-app .app-header nav button,
+.app-header .profile-trigger {
+  font-size: clamp(13px, 1.19vw, 21px);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.desktop-app .app-header nav button:not(.active):not(:hover) { color: #d6d4d4 }
+.desktop-app .app-header nav button.active { font-weight: 700 }
+.desktop-app .app-header nav button.active:after { bottom: 12%; height: 3px }
+.app-header .header-actions { gap: clamp(8px, 1.35vw, 28px) }
+.app-header .search-trigger { color: inherit; padding: 6px }
+.app-header .search-trigger.active { color: var(--red) }
+.app-header .profile-trigger > svg { color: inherit }
+.app-header .profile-trigger > span:nth-child(2) {
+  max-width: 7vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.app-header .mini-avatar {
+  width: 2.15em;
+  height: 2.15em;
+  font-size: 1em;
+  border-radius: 50%;
+  color: white;
+  background: linear-gradient(140deg, #992629, #46121b);
+}
+.mini-avatar[data-avatar="green"] { background: #22634c }
+.mini-avatar[data-avatar="blue"] { background: #285687 }
+.mini-avatar[data-avatar="purple"] { background: #644087 }
+.mini-avatar[data-avatar="orange"] { background: #9a4c1a }
+.app-header .profile-menu { top: calc(100% + 8px) }
+.desktop-app .footer-brand { font: 400 18px var(--serif); color: #c2bfbb }
+.detail-pane:focus { outline: none }
+@media (max-width: 1150px) {
+  .desktop-app .app-header { gap: 3vw }
+  .desktop-app .app-header nav { gap: 2.2vw }
+  .app-header .header-actions { gap: 8px }
+}
+@media (max-width: 840px) {
+  .desktop-app .app-header { flex-wrap: wrap; height: auto; padding-block: 8px; row-gap: 0 }
+  .desktop-app .app-header nav { order: 2; height: 40px; width: 100%; justify-content: space-between }
+}
+
+.home-spotlight-title[data-compact="true"],
+.dt-title[data-compact="true"] {
+  font: 700 clamp(30px, 3.55vw, 76px)/1.14 'Syncopate', sans-serif;
+  color: #fff9ee;
+  text-transform: uppercase;
+  transform: skewX(-13deg);
+  letter-spacing: .025em;
+  overflow-wrap: anywhere;
+}

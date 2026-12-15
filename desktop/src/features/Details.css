@@ -1,0 +1,639 @@
+/* Details page — scoped under .dt-page. Content starts directly below the shared header. */
+.dt-page {
+  --dt-accent: #ed1834;
+  --dt-bg: #0b0b0d;
+  --dt-gutter: var(--gutter, 52px);
+  --dt-cream: #f4ecdd;
+  --dt-text: #f2f0ec;
+  --dt-muted: rgba(242, 240, 236, 0.62);
+  --dt-line: rgba(255, 255, 255, 0.14);
+  --dt-serif: var(--serif, 'Instrument Serif', 'Playfair Display', Georgia, serif);
+  position: relative;
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+  background: var(--dt-bg);
+  color: var(--dt-text);
+  font-family: 'DM Sans', Arial, sans-serif;
+}
+
+.dt-page *,
+.dt-page *::before,
+.dt-page *::after {
+  box-sizing: border-box;
+}
+
+.dt-page button {
+  font-family: inherit;
+}
+
+.dt-page :focus-visible {
+  outline: 2px solid var(--dt-accent);
+  outline-offset: 3px;
+}
+
+/* ---------- Back link ---------- */
+.dt-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 0 -4px;
+  padding: 4px;
+  border: 0;
+  background: none;
+  color: var(--dt-text);
+  font-size: clamp(14px, 1.05vw, 19px);
+  cursor: pointer;
+  opacity: 0.9;
+  transition: opacity 0.15s ease;
+}
+.dt-back:hover {
+  opacity: 1;
+}
+
+/* ---------- Loading / error ---------- */
+.dt-status {
+  padding: clamp(20px, 3.4vh, 44px) var(--dt-gutter) 48px;
+}
+.dt-status-body {
+  margin-top: 28px;
+  color: var(--dt-muted);
+}
+
+/* ---------- Hero ---------- */
+.dt-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: clamp(400px, 66vh, 720px);
+  display: flex;
+}
+
+.dt-hero-art {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(80%, calc(100% - 260px));
+  z-index: -2;
+  background-size: cover;
+  background-position: 70% 22%;
+  background-repeat: no-repeat;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.55) 22%, #000 48%);
+  mask-image: linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.55) 22%, #000 48%);
+}
+
+.dt-hero-shade {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(90deg, rgba(11, 11, 13, 0.92) 0%, rgba(11, 11, 13, 0.55) 34%, rgba(11, 11, 13, 0) 62%),
+    linear-gradient(0deg, var(--dt-bg) 0%, rgba(11, 11, 13, 0.6) 14%, rgba(11, 11, 13, 0) 38%);
+}
+
+.dt-hero--no-art .dt-hero-shade {
+  background:
+    radial-gradient(ellipse 60% 80% at 85% 20%, rgba(237, 24, 52, 0.18), transparent 70%),
+    linear-gradient(0deg, var(--dt-bg) 0%, rgba(11, 11, 13, 0) 40%);
+}
+
+.dt-hero-inner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: clamp(18px, 3.6vh, 42px) var(--dt-gutter) 0;
+}
+
+.dt-hero-copy {
+  max-width: min(46vw, 780px);
+  margin-top: clamp(22px, 6vh, 72px);
+  padding-bottom: clamp(20px, 4.4vh, 48px);
+}
+
+.dt-title {
+  margin: 0;
+  font-family: var(--dt-serif);
+  font-weight: 400;
+  font-size: clamp(42px, 5.6vw, 108px);
+  line-height: 0.98;
+  letter-spacing: -0.01em;
+  color: var(--dt-cream);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.45);
+}
+
+.dt-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px clamp(18px, 2.1vw, 40px);
+  margin-top: clamp(14px, 2.8vh, 34px);
+  font-size: clamp(16px, 1.4vw, 25px);
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dt-rating svg {
+  color: var(--dt-accent);
+  width: 0.95em;
+  height: 0.95em;
+}
+
+.dt-genres {
+  display: flex;
+  flex-wrap: wrap;
+  margin: clamp(8px, 1.4vh, 16px) 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--dt-muted);
+  font-size: clamp(14px, 1.15vw, 21px);
+}
+.dt-genres li + li::before {
+  content: '•';
+  margin: 0 clamp(10px, 1.2vw, 20px);
+  font-size: 0.7em;
+  vertical-align: 0.15em;
+}
+
+.dt-plot {
+  margin: clamp(10px, 1.8vh, 20px) 0 0;
+  max-width: 34em;
+  font-size: clamp(15px, 1.4vw, 25px);
+  line-height: 1.32;
+  color: var(--dt-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dt-progress {
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 1.1vw, 18px);
+  margin-top: clamp(16px, 3vh, 36px);
+}
+.dt-progress-track {
+  position: relative;
+  flex: 0 1 clamp(220px, 28vw, 500px);
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+.dt-progress-track > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--dt-accent);
+}
+.dt-progress-label {
+  display: inline-flex;
+  gap: 8px;
+  white-space: nowrap;
+  font-size: clamp(14px, 1.1vw, 20px);
+  color: var(--dt-text);
+  opacity: 0.85;
+}
+.dt-progress-label strong {
+  font-weight: 600;
+}
+
+.dt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: clamp(12px, 1.5vw, 24px);
+  margin-top: clamp(16px, 3.4vh, 40px);
+}
+
+.dt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(10px, 1.1vw, 18px);
+  height: clamp(44px, 5.6vh, 60px);
+  padding: 0 clamp(22px, 2.3vw, 42px);
+  border-radius: 6px;
+  font-size: clamp(15px, 1.3vw, 22px);
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.15s ease, border-color 0.15s ease;
+}
+.dt-btn:active {
+  transform: scale(0.98);
+}
+.dt-btn--primary {
+  border: 0;
+  background: var(--dt-cream);
+  color: #0b0b0d;
+  font-weight: 700;
+  min-width: clamp(140px, 13.5vw, 216px);
+}
+.dt-btn--primary:hover {
+  background: #fff;
+}
+.dt-btn--ghost {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(70, 70, 74, 0.58);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: var(--dt-text);
+  font-weight: 500;
+  min-width: clamp(150px, 13vw, 210px);
+}
+.dt-btn--ghost:hover {
+  background: rgba(90, 90, 96, 0.72);
+}
+
+.dt-round {
+  display: inline-grid;
+  place-items: center;
+  width: clamp(44px, 5.6vh, 60px);
+  height: clamp(44px, 5.6vh, 60px);
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  background: rgba(0, 0, 0, 0.2);
+  color: var(--dt-text);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.dt-round:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.dt-round.is-active {
+  border-color: var(--dt-text);
+}
+
+/* ---------- Tabs ---------- */
+.dt-tabs {
+  display: flex;
+  gap: clamp(24px, 3.4vw, 58px);
+  margin-top: auto;
+  border-bottom: 1px solid var(--dt-line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.dt-tabs::-webkit-scrollbar {
+  display: none;
+}
+.dt-tab {
+  position: relative;
+  flex: none;
+  padding: clamp(10px, 1.6vh, 16px) 2px clamp(14px, 2.2vh, 24px);
+  border: 0;
+  background: none;
+  color: rgba(242, 240, 236, 0.72);
+  font-size: clamp(15px, 1.3vw, 23px);
+  font-weight: 400;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+.dt-tab:hover {
+  color: var(--dt-text);
+}
+.dt-tab.is-active {
+  color: var(--dt-text);
+  font-weight: 700;
+}
+.dt-tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 10px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--dt-accent);
+}
+
+/* ---------- Panels ---------- */
+.dt-panel {
+  padding: clamp(22px, 3.6vh, 40px) var(--dt-gutter) clamp(40px, 7vh, 80px);
+}
+
+.dt-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin: 0 0 clamp(14px, 2.4vh, 28px);
+  font-family: var(--dt-serif);
+  font-weight: 400;
+  font-size: clamp(26px, 2.25vw, 42px);
+  line-height: 1.05;
+  color: var(--dt-text);
+}
+
+.dt-count {
+  font-family: 'DM Sans', Arial, sans-serif;
+  font-size: clamp(13px, 0.95vw, 16px);
+  color: var(--dt-muted);
+}
+
+.dt-empty {
+  margin: 0;
+  color: var(--dt-muted);
+  font-size: clamp(14px, 1vw, 17px);
+}
+
+.dt-link {
+  margin-top: clamp(12px, 2vh, 22px);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dt-muted);
+  font-size: clamp(13px, 0.95vw, 16px);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.dt-link:hover {
+  color: var(--dt-text);
+}
+
+/* Overview */
+.dt-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(260px, 1fr);
+}
+.dt-overview--single {
+  grid-template-columns: minmax(0, 720px);
+}
+.dt-overview-cast {
+  padding-right: clamp(20px, 3vw, 52px);
+  border-right: 1px solid var(--dt-line);
+}
+.dt-overview-facts {
+  padding-left: clamp(20px, 3vw, 52px);
+}
+.dt-overview--single .dt-overview-facts {
+  padding-left: 0;
+}
+
+.dt-cast-row,
+.dt-cast-grid {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dt-cast-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(12px, 2vw, 40px);
+}
+.dt-cast-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(clamp(96px, 9vw, 160px), 1fr));
+  gap: clamp(20px, 3vh, 36px) clamp(12px, 2vw, 40px);
+}
+
+.dt-cast-member {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(8px, 1.4vh, 16px);
+  min-width: 0;
+  text-align: center;
+}
+.dt-cast-avatar {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: 152px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 30% 25%, hsla(var(--dt-hue, 0), 40%, 46%, 0.9), transparent 62%),
+    linear-gradient(160deg, hsl(var(--dt-hue, 0), 22%, 22%), #141416 78%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  font-family: var(--dt-serif);
+  font-size: clamp(22px, 2.4vw, 44px);
+  color: rgba(244, 236, 221, 0.92);
+  letter-spacing: 0.02em;
+}
+.dt-cast-name {
+  max-width: 100%;
+  font-size: clamp(13px, 1.15vw, 20px);
+  font-weight: 500;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+/* Details table */
+.dt-facts {
+  margin: 0;
+}
+.dt-fact {
+  display: grid;
+  grid-template-columns: minmax(84px, 0.32fr) minmax(0, 1fr);
+  gap: 16px;
+  padding: clamp(10px, 1.6vh, 16px) 4px;
+  border-bottom: 1px solid var(--dt-line);
+  font-size: clamp(14px, 1.15vw, 19px);
+  line-height: 1.35;
+}
+.dt-fact dt {
+  color: var(--dt-muted);
+}
+.dt-fact dd {
+  margin: 0;
+  color: var(--dt-text);
+  overflow-wrap: anywhere;
+}
+
+/* Episodes */
+.dt-episodes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: clamp(14px, 2.4vh, 28px);
+}
+.dt-episodes-head .dt-heading {
+  margin: 0;
+}
+.dt-season-select select {
+  appearance: none;
+  height: 40px;
+  padding: 0 40px 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' stroke='%23f2f0ec' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E")
+      no-repeat right 14px center,
+    rgba(255, 255, 255, 0.06);
+  color: var(--dt-text);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+.dt-season-select option {
+  background: #151517;
+  color: var(--dt-text);
+}
+
+.dt-episode-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dt-episode {
+  display: grid;
+  grid-template-columns: clamp(28px, 2.6vw, 48px) clamp(150px, 15vw, 270px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(14px, 1.8vw, 30px);
+  width: 100%;
+  padding: clamp(12px, 1.8vh, 20px) clamp(8px, 1vw, 16px);
+  border: 0;
+  border-bottom: 1px solid var(--dt-line);
+  border-radius: 0;
+  background: none;
+  color: var(--dt-text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.dt-episode:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.dt-episode.is-current {
+  background: rgba(237, 24, 52, 0.07);
+}
+.dt-episode-number {
+  font-family: var(--dt-serif);
+  font-size: clamp(20px, 1.8vw, 32px);
+  color: var(--dt-muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.dt-episode-thumb {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #1d1d21, #111113);
+}
+.dt-episode-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.dt-episode-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(11, 11, 13, 0.62);
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.dt-episode:hover .dt-episode-play,
+.dt-episode:focus-visible .dt-episode-play,
+.dt-episode.is-current .dt-episode-play {
+  opacity: 1;
+}
+.dt-episode-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.25);
+}
+.dt-episode-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--dt-accent);
+}
+.dt-episode-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.dt-episode-copy strong {
+  font-size: clamp(15px, 1.2vw, 21px);
+  font-weight: 600;
+}
+.dt-episode-copy span {
+  color: var(--dt-muted);
+  font-size: clamp(13px, 1vw, 17px);
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.dt-episode-duration {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  color: var(--dt-muted);
+  font-size: clamp(13px, 1vw, 17px);
+  white-space: nowrap;
+}
+.dt-episode-duration em {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--dt-accent);
+  font-size: 0.85em;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+/* More like this */
+.dt-related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(clamp(130px, 11.5vw, 220px), 1fr));
+  gap: clamp(14px, 1.6vw, 28px);
+}
+.dt-related-grid .title-card {
+  width: auto;
+  min-width: 0;
+}
+
+/* ---------- Narrow windows (around 900px) ---------- */
+@media (max-width: 1100px) {
+  .dt-hero-copy {
+    max-width: min(62vw, 620px);
+  }
+  .dt-hero-art {
+    width: 82%;
+  }
+}
+
+@media (max-width: 960px) {
+  .dt-overview {
+    grid-template-columns: minmax(0, 1.4fr) minmax(240px, 1fr);
+  }
+  .dt-cast-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .dt-cast-row > :nth-child(n + 5) {
+    display: none;
+  }
+}
+
+@media (max-height: 640px) {
+  .dt-plot {
+    -webkit-line-clamp: 2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dt-page * {
+    transition: none !important;
+  }
+}

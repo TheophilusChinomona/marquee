@@ -312,17 +312,21 @@ class DetailActivity : AppCompatActivity() {
     }
 
     private fun playOnline(position: Long) {
-        progress.visibility = View.VISIBLE
+        val action = playButton.text
+        progress.visibility = View.GONE
+        playButton.text = "Opening stream..."
         playButton.isEnabled = false
         scope.launch {
             val first = prepareMovie().await()
             prepared = null
             val playback = first ?: if (Online.isResolver(itemId)) {
+                playButton.text = "Retrying stream..."
                 val retry = prepareMovie().await()
                 prepared = null
                 retry
             } else null
             progress.visibility = View.GONE
+            playButton.text = action
             playButton.isEnabled = true
             if (isFinishing) return@launch
             if (playback == null) {

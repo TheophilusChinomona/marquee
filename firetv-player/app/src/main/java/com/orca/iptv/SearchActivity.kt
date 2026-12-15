@@ -480,9 +480,16 @@ class SearchActivity : AppCompatActivity() {
             }
             if (isFinishing || token != renderToken) return@launch
             onlinePending = false
+            val artwork = lastSections.flatMap { it.second }.associateBy {
+                Triple(it.mode, normalise(Catalog.displayName(it.item.name)), ProviderTitleIndex.yearOf(it.item.name))
+            }
             onlineHits = hits.map { hit ->
+                val year = hit.year.toIntOrNull()?.takeIf { it in 1900..2099 }
+                val poster = hit.poster.ifBlank {
+                    if (year == null) "" else artwork[Triple(hit.mode, normalise(hit.name), year)]?.item?.icon.orEmpty()
+                }
                 SearchResult(
-                    Catalog.Item(hit.id, hit.name + hit.year.takeIf { it.matches(Regex("[0-9]{4}")) }?.let { " - $it" }.orEmpty(), ONLINE_CATEGORY, hit.poster, "hls"),
+                    Catalog.Item(hit.id, hit.name + year?.let { " - $it" }.orEmpty(), ONLINE_CATEGORY, poster, "hls"),
                     hit.mode
                 )
             }

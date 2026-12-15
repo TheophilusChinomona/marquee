@@ -5,7 +5,10 @@ import org.junit.Test
 
 class TvBrowsingTest {
     @Test fun rowBoundariesAndIncompleteRows() {
-        assertEquals(10, adjacentRow(4, 14, 6, true))
+        assertEquals(9, adjacentRow(4, 14, 5, true))
+        assertEquals(13, adjacentRow(9, 14, 5, true))
+        assertEquals(13, adjacentRow(13, 14, 5, true))
+        assertEquals(8, adjacentRow(13, 14, 5, false))
         assertEquals(13, adjacentRow(11, 14, 6, true))
         assertEquals(13, adjacentRow(13, 14, 6, true))
         assertEquals(7, adjacentRow(13, 14, 6, false))

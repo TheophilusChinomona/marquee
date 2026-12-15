@@ -21,7 +21,7 @@ internal class BrowseBanner(
         includeFontPadding = false
         setTextColor(MarqueeUi.INK)
     }
-    private val description = MarqueeUi.text(context, "", 17f, 0xffdedede.toInt())
+    private val description = MarqueeUi.text(context, "", 18f, 0xffdedede.toInt())
     private val action = if (movies) "OK for details" else "OK for episodes"
 
     init {
@@ -33,23 +33,24 @@ internal class BrowseBanner(
         fade(GradientDrawable.Orientation.TOP_BOTTOM, 0xed000000.toInt(), 0x53000000, 0, 0x22000000, Color.BLACK)
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         host.addView(column, FrameLayout.LayoutParams(dp(575), -2).apply {
-            marginStart = dp(40)
-            topMargin = dp(82)
+            marginStart = dp(48)
+            topMargin = dp(92)
         })
         val line = LinearLayout(context)
         line.addView(MarqueeUi.text(context, if (movies) "MOVIE" else "SERIES", 14f,
             0xffff3741.toInt(), MarqueeUi.medium()).apply { letterSpacing = .15f })
-        line.addView(meta, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(16) })
+        line.addView(meta, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(20) })
         column.addView(line)
-        column.addView(title, LinearLayout.LayoutParams(-1, dp(51)).apply { topMargin = dp(4) })
+        column.addView(title, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
         TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(title, 22, 38, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
         title.gravity = android.view.Gravity.CENTER_VERTICAL
-        column.addView(description, LinearLayout.LayoutParams(dp(510), -2).apply { topMargin = dp(5) })
+        description.setLineSpacing(dp(2).toFloat(), 1f)
+        column.addView(description, LinearLayout.LayoutParams(dp(540), -2).apply { topMargin = dp(8) })
         for (view in listOf(meta, title, description)) {
             view.maxLines = if (view == description) 2 else 1
             view.ellipsize = TextUtils.TruncateAt.END
         }
-        host.addView(nav, -1, dp(80))
+        host.addView(nav, -1, dp(72))
     }
 
     fun clear(label: String) {

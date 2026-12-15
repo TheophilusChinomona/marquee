@@ -25,14 +25,17 @@ object ImageLoader {
     private val featured = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
         ArrayBlockingQueue<Runnable>(1), ThreadPoolExecutor.DiscardOldestPolicy())
 
-    fun load(url: String?, view: ImageView, fallback: String? = null) {
+    fun load(
+        url: String?, view: ImageView, fallback: String? = null,
+        @androidx.annotation.DrawableRes placeholder: Int = R.drawable.image_placeholder
+    ) {
         val banner = view is BillboardArt
         val retain = banner && view.tag != null && (view.tag == url || view.tag == fallback) &&
             view.drawable is android.graphics.drawable.BitmapDrawable
         if (retain && view.tag == url) return
         view.tag = url
         if (url.isNullOrBlank()) {
-            view.setImageResource(R.drawable.image_placeholder)
+            view.setImageResource(placeholder)
             return
         }
         val targetWidth = (view.width.takeIf { it > 0 } ?: view.layoutParams?.width?.takeIf { it > 0 } ?: (if (view is AspectRatioImageView) 320 else 960)).coerceIn(96, 1920)
@@ -43,7 +46,7 @@ object ImageLoader {
             view.setImageBitmap(cached)
             return
         }
-        if (!retain) view.setImageResource(R.drawable.image_placeholder)
+        if (!retain) view.setImageResource(placeholder)
         val target = WeakReference(view)
         val executor = if (banner) featured else pool
         executor.execute {
@@ -72,8 +75,8 @@ object ImageLoader {
                 val current = target.get()?.takeIf { it.tag == url } ?: return@post
                 when {
                     bitmap != null -> current.setImageBitmap(bitmap)
-                    !fallback.isNullOrBlank() && fallback != url -> load(fallback, current)
-                    else -> current.setImageResource(R.drawable.image_placeholder)
+                    !fallback.isNullOrBlank() && fallback != url -> load(fallback, current, placeholder = placeholder)
+                    else -> current.setImageResource(placeholder)
                 }
             }
         }

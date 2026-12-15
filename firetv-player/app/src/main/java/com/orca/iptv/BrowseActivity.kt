@@ -75,11 +75,11 @@ class BrowseActivity : AppCompatActivity() {
         categories.layoutManager = LinearLayoutManager(this)
         categories.adapter = shelves
         findViewById<TextView>(R.id.categoryHeading).text = if (movies) "Movie categories" else "Series categories"
-        heading = MarqueeUi.text(this, section, 23f, MarqueeUi.INK, MarqueeUi.medium()).apply {
+        heading = MarqueeUi.text(this, section, 24f, MarqueeUi.INK, MarqueeUi.medium()).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        count = MarqueeUi.text(this, "", 15f, MarqueeUi.SAND, MarqueeUi.body())
+        count = MarqueeUi.text(this, "", 16f, MarqueeUi.SAND, MarqueeUi.body())
         categoryButton = button("Categories  ▾") { openDrawer() }
         sort = button("Sort   ·   Default") {
             alphabetical = !alphabetical
@@ -88,7 +88,7 @@ class BrowseActivity : AppCompatActivity() {
         }
         findViewById<LinearLayout>(R.id.browseToolbar).apply {
             addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(count)
+            addView(count, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(10) })
             addView(categoryButton)
             addView(sort)
         }
@@ -98,12 +98,12 @@ class BrowseActivity : AppCompatActivity() {
 
     private fun button(label: String, click: () -> Unit) =
         MarqueeUi.text(this, label, 16f, MarqueeUi.INK, MarqueeUi.medium()).apply {
-            layoutParams = LinearLayout.LayoutParams(-2, dp(36)).apply { marginStart = dp(12) }
+            layoutParams = LinearLayout.LayoutParams(-2, dp(38)).apply { marginStart = dp(16) }
             gravity = Gravity.CENTER
             isFocusable = true
             background = MarqueeUi.focusSelector(context, MarqueeUi.VELVET2, MarqueeUi.INK, 6)
             setTextColor(MarqueeUi.textColors(MarqueeUi.INK, Color.BLACK, 0xffff6267.toInt()))
-            setPadding(dp(16), 0, dp(16), 0)
+            setPadding(dp(18), 0, dp(18), 0)
             setOnClickListener { click() }
         }
 
@@ -347,7 +347,7 @@ class BrowseActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val COLUMNS = 6
+        private const val COLUMNS = 5
         private const val EXTRA_MODE = "mode"
         private const val EXTRA_CATEGORY = "category"
 

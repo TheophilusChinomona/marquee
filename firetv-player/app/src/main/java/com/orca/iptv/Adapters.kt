@@ -8,7 +8,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 
@@ -92,7 +91,8 @@ internal class StreamAdapter(
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val stream = items[position]
         holder.name.text = Catalog.displayName(stream.name)
-        ImageLoader.load(stream.icon, holder.art)
+        holder.itemView.contentDescription = holder.name.text
+        ImageLoader.load(stream.icon, holder.art, placeholder = 0)
         holder.updateState(stream)
         holder.itemView.setOnClickListener { onClick(stream) }
         holder.itemView.setOnLongClickListener { onLongClick(stream); true }
@@ -104,35 +104,40 @@ internal class StreamAdapter(
         holder.applyFocus(holder.itemView.isFocused)
     }
 
-    inner class Holder(context: Context) : RecyclerView.ViewHolder(LinearLayout(context)) {
+    inner class Holder(context: Context) : RecyclerView.ViewHolder(FrameLayout(context)) {
         private fun dp(value: Int) = MarqueeUi.dp(itemView.context, value)
         private val poster = FrameLayout(context)
         private val ring = MarqueeUi.fill(context, Color.TRANSPARENT, 8, 3, MarqueeUi.INK)
-        val art = AspectRatioImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        val art = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         private val saved = MarqueeUi.badge(context, "✓", fill = true).apply { setPadding(0, 0, 0, 0) }
         private val progress = MarqueeUi.progress(context, 0f)
-        val name = MarqueeUi.text(context, "", 15f, MarqueeUi.SAND, MarqueeUi.medium()).apply {
-            maxLines = 2
+        val name = MarqueeUi.text(context, "", 18f, MarqueeUi.INK, MarqueeUi.medium()).apply {
+            gravity = Gravity.CENTER
+            maxLines = 6
             ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(8), 0, dp(8), 0)
+            background = MarqueeUi.fill(context, MarqueeUi.VELVET, 6)
         }
 
         init {
-            (itemView as LinearLayout).apply {
-                orientation = LinearLayout.VERTICAL
+            (itemView as FrameLayout).apply {
                 isFocusable = true
                 isFocusableInTouchMode = true
-                layoutParams = RecyclerView.LayoutParams(-1, -2)
-                setPadding(dp(5), dp(3), dp(5), dp(7))
-                addView(poster, LinearLayout.LayoutParams(-1, -2))
-                addView(name, LinearLayout.LayoutParams(-1, dp(40)).apply {
-                    topMargin = dp(5)
-                    marginStart = dp(3)
-                })
+                // Keep one complete row inside the TV safe area, including the focus ring.
+                layoutParams = RecyclerView.LayoutParams(-1, -1)
+                setPadding(dp(15), 0, dp(15), 0)
+                addView(poster, FrameLayout.LayoutParams(-1, -1))
             }
             poster.setPadding(dp(4), dp(4), dp(4), dp(4))
-            art.background = MarqueeUi.fill(context, MarqueeUi.VELVET, 5)
+            // The title remains visible under missing or pending artwork.
+            poster.addView(name, FrameLayout.LayoutParams(-1, -1))
+            art.outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(6).toFloat())
+                }
+            }
             art.clipToOutline = true
-            poster.addView(art, FrameLayout.LayoutParams(-1, -2))
+            poster.addView(art, FrameLayout.LayoutParams(-1, -1))
             poster.addView(saved, FrameLayout.LayoutParams(dp(28), dp(25), Gravity.TOP or Gravity.END).apply {
                 topMargin = dp(6)
                 marginEnd = dp(6)

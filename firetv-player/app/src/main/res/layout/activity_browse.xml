@@ -13,16 +13,16 @@
         <FrameLayout
             android:id="@+id/billboard"
             android:layout_width="match_parent"
-            android:layout_height="224dp" />
+            android:layout_height="234dp" />
 
         <LinearLayout
             android:id="@+id/browseToolbar"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="56dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingLeft="40dp"
-            android:paddingRight="40dp" />
+            android:paddingLeft="48dp"
+            android:paddingRight="48dp" />
 
         <FrameLayout
             android:layout_width="match_parent"
@@ -33,10 +33,10 @@
                 android:id="@+id/streams"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:paddingLeft="34dp"
-                android:paddingRight="34dp"
-                android:paddingTop="5dp"
-                android:paddingBottom="16dp"
+                android:paddingLeft="33dp"
+                android:paddingRight="33dp"
+                android:paddingTop="10dp"
+                android:paddingBottom="28dp"
                 android:overScrollMode="never" />
 
             <ProgressBar

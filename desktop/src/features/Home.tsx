@@ -7,6 +7,7 @@ import {
   type MediaItem,
   type OnlineStatus,
 } from '../api/types';
+import Replays from './Replays';
 import Rail from '../components/Rail';
 import { EmptyState, ErrorBanner } from '../components/StatusView';
 import { isSafeImageUrl, mediaKey } from '../components/TitleCard';
@@ -97,13 +98,14 @@ export default function Home({
   }
 
   const hasItems = Boolean(data && (data.hero.length > 0 || data.sections.length > 0));
+  const replays = online?.connected && <Replays api={api} profile={profileId || ''} onPlay={onPlay} onExpand={() => onNavigate('Replays')} />;
   if (!hasItems && online?.baseUrl) {
-    return <section className="section-pad"><EmptyState
+    return <>{replays}<section className="section-pad"><EmptyState
       title={online.connected ? 'Find something to watch online' : 'Reconnect your online library'}
       description={online.connected ? 'Search for a movie or series, then settle in. Save favourites to build your library.' : 'Your saved titles and watch progress stay here. Reconnect to search and watch.'}
       action={online.connected ? 'Search online library' : 'Connect online library'}
       onAction={() => onNavigate(online.connected ? 'Search' : 'Connect')}
-    /></section>;
+    /></section></>;
   }
   if (!hasItems) {
     return (
@@ -237,6 +239,7 @@ export default function Home({
         </section>
       )}
 
+      {replays}
       {data!.sections.map((section, idx) => (
         <div key={section.id}>
           <Rail

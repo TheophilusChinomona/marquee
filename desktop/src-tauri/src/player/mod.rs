@@ -100,6 +100,10 @@ impl NativePlayer {
             ("input-default-bindings", "no"),
             ("input-vo-keyboard", "no"),
             ("idle", "yes"),
+            ("cache", "auto"),
+            ("cache-secs", "150"),
+            ("demuxer-max-bytes", "160MiB"),
+            ("demuxer-max-back-bytes", "24MiB"),
             ("keep-open", "no"),
         ] {
             player.option(key, value)?;

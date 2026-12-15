@@ -31,6 +31,7 @@ export const nativeApi: DesktopApi = {
   onlineDisconnect: () => invoke<void>('online_disconnect'),
   onlineCheck: () => invoke<OnlineStatus>('online_check'),
   onlineImportDevelopment: (args) => invoke<Bootstrap>('online_import_development', { args }),
+  basketballReplays: () => invoke<import('./types').Replay[]>('basketball_replays'),
   onlineSearch: (args) => invoke<MediaItem[]>('online_search', { args }),
   bootstrap: () => invoke<Bootstrap>('app_bootstrap'),
   providerConnect: (args: ConnectArgs) => invoke<Bootstrap>('provider_connect', { args }),

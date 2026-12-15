@@ -18,6 +18,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+base64 = "0.21.7"
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
@@ -30,7 +31,7 @@ reqwest = { version = "0.13.5", default-features = false, features = ["json", "r
 url = "2.5.9"
 sha2 = "0.10"
 keyring = { version = "3", features = ["windows-native", "sync-secret-service", "crypto-rust"] }
-tokio = { version = "1.54.1", features = ["sync", "time", "rt", "macros"] }
+tokio = { version = "1.54.1", features = ["sync", "time", "rt", "macros", "net", "io-util"] }
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 

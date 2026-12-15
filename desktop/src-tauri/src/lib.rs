@@ -1,6 +1,7 @@
 mod catalog;
 mod commands;
 mod credentials;
+mod media_route;
 mod models;
 mod online;
 mod online_store;
@@ -113,6 +114,7 @@ pub fn run() {
             commands::online_check,
             commands::online_import_development,
             commands::online_search,
+            commands::basketball_replays,
             commands::app_bootstrap,
             commands::provider_connect,
             commands::provider_disconnect,

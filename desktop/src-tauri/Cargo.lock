@@ -878,6 +878,7 @@ dependencies = [
 name = "desktop"
 version = "0.1.0"
 dependencies = [
+ "base64 0.21.7",
  "keyring",
  "libloading 0.9.1",
  "reqwest",

@@ -1,0 +1,36 @@
+.desktop-app .app-header .brand{display:inline-flex;gap:8px;align-items:center;font:900 24px/1 Georgia,serif;letter-spacing:-1.5px;color:#fff}
+.desktop-app .app-header .brand svg{width:31px}
+.desktop-app .app-header{background:linear-gradient(180deg,#09090bef,#101013f2);border-bottom:1px solid #ffffff10}
+.desktop-app .main-scroll{scrollbar-color:#45454c transparent}
+.desktop-app .hero-name{max-width:18ch;text-wrap:balance}
+.desktop-app .hero-content .hero-actions{gap:12px}
+.desktop-app .online-library-banner{margin-block:14px}
+.courtside{padding-block:clamp(28px,4vw,64px);background:radial-gradient(ellipse at 90% 0%,#5b162337,transparent 58%)}
+.court-heading,.court-team,.court-play,.court-date,.court-tabs{display:flex;align-items:center;gap:12px}
+.court-heading,.court-team{justify-content:space-between}
+.court-heading h2{font:700 clamp(32px,4vw,56px)/1.04 'Barlow Condensed',sans-serif;letter-spacing:-.015em;margin:0}
+.court-kicker{font-weight:700;font-size:11px;letter-spacing:2.4px;text-transform:uppercase;color:#ff6975;margin-bottom:10px}
+.court-tabs{margin:26px 0 4px;flex-wrap:wrap}
+.court-tabs button{padding:9px 18px;border-radius:30px;background:#ffffff0b;color:#c1c1c9;font-weight:600}
+.court-tabs button:hover{background:#ffffff1f}
+.court-tabs button[aria-pressed=true]{background:#fafafa;color:#121215}
+.court-grid{display:grid;gap:20px;grid-template-columns:repeat(auto-fill,minmax(min(310px,100%),1fr));margin-top:24px}
+.court-game{isolation:isolate;position:relative;overflow:hidden;background:linear-gradient(127deg,#232329,#151518 70%);border:1px solid #ffffff16;border-radius:16px;padding:23px 24px 14px}
+.court-game:before{content:'';position:absolute;z-index:-1;top:-128px;right:-84px;width:260px;height:260px;border-radius:50%;border:2px solid #ffffff09;box-shadow:0 0 0 24px #ffffff03,0 0 0 48px #ffffff02}
+.court-game:focus-within,.court-game:hover{border-color:#ffffff45}
+.court-date{font-size:13px;color:#bdbdc5;margin-bottom:16px}
+.court-date b{color:#fff;background:#c81426;padding:3px 8px;border-radius:5px;font:700 15px 'Barlow Condensed',sans-serif;letter-spacing:.6px}
+.court-team,.court-play{width:100%;padding:6px 0;text-align:left}
+.court-team{font-size:clamp(17px,1.45vw,22px);font-weight:700;letter-spacing:-.5px}
+.court-team svg{color:#9797a1;flex-shrink:0}
+.court-team:hover svg,.court-team[aria-pressed=true] svg{color:#ffc251}
+.court-play{margin-top:17px;padding:16px 0 5px;border-top:1px solid #ffffff15;font-weight:600}
+.court-play svg,.court-play:hover{color:#ff5366}
+.court-play span{font-size:12px;color:#b9b9c1;margin-left:auto}
+.court-play:disabled{opacity:.5;cursor:default}
+.court-progress{height:3px;position:absolute;bottom:0;left:0;background:#ed1830}
+.courtside-mini{padding-block:28px;background:none}
+.courtside-mini .court-heading h2{font-size:32px}
+.courtside-mini .court-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:1050px){.courtside-mini .court-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.courtside-mini article:nth-child(3){display:none}.desktop-app .app-header .brand{font-size:20px}.desktop-app .app-header nav{gap:10px}}
+@media(max-width:700px){.courtside-mini .court-grid{grid-template-columns:1fr}.court-heading{flex-wrap:wrap}}

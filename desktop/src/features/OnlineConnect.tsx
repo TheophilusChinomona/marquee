@@ -12,13 +12,15 @@ export default function OnlineConnect({ api, initialUrl, developmentImport, onCo
   const [baseUrl, setBaseUrl] = useState(initialUrl ?? '');
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
+  const [token, setToken] = useState('');
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function connect(importDevelopment = false) {
     if (busy) return;
-    const secret = clientSecret;
+    const secret = token.trim() ? `marquee-v1:${clientSecret}:${token.trim()}` : clientSecret;
+    setToken('');
     setClientSecret('');
     setError(null);
     setBusy(true);
@@ -50,6 +52,9 @@ export default function OnlineConnect({ api, initialUrl, developmentImport, onCo
       </div></label>
       <label className="form-label">Client secret<div className="real-input">
         <input type="password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} autoComplete="off" required disabled={busy} />
+      </div></label>
+      <label className="form-label">Resolver token (optional)<div className="real-input">
+        <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" disabled={busy} />
       </div></label>
       <label className="remember-check">
         <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} disabled={busy} />

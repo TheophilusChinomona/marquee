@@ -15,6 +15,7 @@ import {
 import Header, { type NavPage } from './components/Header';
 import { EmptyState } from './components/StatusView';
 import { mediaKey } from './components/TitleCard';
+import Replays from './features/Replays';
 import Browse from './features/Browse';
 import Connect from './features/Connect';
 import Details from './features/Details';
@@ -370,6 +371,7 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
   return (
     <div className="desktop-app">
       <Header
+        onlineAvailable={state.online?.connected}
         iptvAvailable={Boolean(state.connected || state.cacheStatus.hasCatalogue)}
         page={page}
         hasDetail={Boolean(selectedRef)}
@@ -503,6 +505,8 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
             onSettingsChanged={handleSettingsChanged}
             onNotify={notify}
           />
+        ) : page === 'Replays' ? (
+          <Replays api={api} profile={state.activeProfileId || ''} onPlay={(item, resume) => handleStartPlayback(item.ref, undefined, resume)} />
         ) : page === 'Live TV' ? (
           <LiveGuide
             api={api}

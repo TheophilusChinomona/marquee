@@ -32,6 +32,20 @@ pub fn scope_from_id(id: &str) -> Result<&str, AppError> {
     }
     Ok(scope)
 }
+fn replay_id(id: &str) -> Option<&str> {
+    id.strip_prefix("/replay")
+        .filter(|id| id.len() == 24 && id.bytes().all(|c| c.is_ascii_hexdigit()))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Replay {
+    pub media: MediaItem,
+    pub league: String,
+    pub date: String,
+    pub playable: bool,
+}
+
 fn valid_upstream(id: &str) -> bool {
     id.starts_with('/')
         && id.len() > 1
@@ -99,10 +113,26 @@ impl ResolverSession {
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query.iter().copied());
         }
-        let response = self.client.get(url)
+        let (secret, token) = self
+            .credentials
+            .password
+            .strip_prefix("marquee-v1:")
+            .and_then(|s| s.split_once(':'))
+            .unwrap_or((&self.credentials.password, ""));
+        let mut request = self
+            .client
+            .get(url)
             .header("CF-Access-Client-Id", &self.credentials.username)
-            .header("CF-Access-Client-Secret", &self.credentials.password)
-            .send().await.map_err(|_| AppError::network("Unable to reach the online library. Check your connection and resolver address.", true))?;
+            .header("CF-Access-Client-Secret", secret);
+        if !token.is_empty() {
+            request = request.bearer_auth(token);
+        }
+        let response = request.send().await.map_err(|_| {
+            AppError::network(
+                "Unable to reach the online library. Check your connection and resolver address.",
+                true,
+            )
+        })?;
         let status = response.status().as_u16();
         match status {
             401 | 403 => {
@@ -110,6 +140,7 @@ impl ResolverSession {
                     "The online library rejected these credentials. Check the client ID and secret.",
                 ));
             }
+            404 if path == "v1/media-route" => return Ok(Value::Null),
             404 | 410 => {
                 return Err(AppError::provider(
                     "This online title or stream is no longer available.",
@@ -194,6 +225,10 @@ impl ResolverSession {
             .collect()
     }
     pub async fn details(&self, media_ref: &MediaRef) -> Result<MediaDetails, AppError> {
+        if replay_id(self.upstream_id(&media_ref.id)?).is_some() {
+            // Replays have listing metadata cached locally and no /show endpoint.
+            return Err(malformed());
+        }
         let response = self
             .get("show", &[("id", self.upstream_id(&media_ref.id)?)])
             .await?;
@@ -204,9 +239,14 @@ impl ResolverSession {
         Ok(details)
     }
     pub async fn resolve(&self, id: &str) -> Result<ResolvedOnline, AppError> {
-        let response = self
-            .get("resolve", &[("id", self.upstream_id(id)?)])
-            .await?;
+        let upstream = self.upstream_id(id)?;
+        let response = match replay_id(upstream) {
+            Some(game) => {
+                self.get("replays/basketball/resolve", &[("id", game)])
+                    .await?
+            }
+            None => self.get("resolve", &[("id", upstream)]).await?,
+        };
         // Prefer the resolver's same-origin proxy: minted CDN links only answer the
         // IP that minted them, so a viewer on another network needs the bytes relayed.
         // Re-root the proxy path onto this session's base so it goes through the
@@ -214,6 +254,17 @@ impl ResolverSession {
         let url = match response["streamUrl"].as_str() {
             Some(stream) => {
                 let parsed = Url::parse(stream).map_err(|_| malformed())?;
+                if self.base.scheme() == "https"
+                    && parsed.path() == "/stream"
+                    && parsed.query_pairs().any(|(k, v)| k == "t" && !v.is_empty())
+                {
+                    let config = self.get("v1/media-route", &[]).await?;
+                    if !config.is_null() {
+                        return crate::media_route::private_stream(parsed, config)
+                            .await
+                            .map(|url| ResolvedOnline { url, referer: None });
+                    }
+                }
                 let mut proxied = self.base.clone();
                 // Keep any base path prefix (e.g. a `/t/<token>/` path token) and
                 // append the proxy route, so the request goes through the exact
@@ -484,6 +535,51 @@ impl AppState {
             connection.status = CredentialStatus::None;
             connection.warning = None;
             self.online.secrets.delete().map_err(|_| AppError::storage("Disconnected. Unlock secure storage and retry Disconnect to remove its saved entry.", true))
+        })
+    }
+    pub async fn basketball(&self) -> Result<Vec<Replay>, AppError> {
+        let (session, generation) = self.online.session()?;
+        let data = session.get("replays/basketball", &[]).await?;
+        let scope = session.scope();
+        self.with_store(|store| {
+            if !self.online.is_current(&scope, generation) {
+                return Err(unavailable());
+            }
+            let profile = store
+                .active_profile()?
+                .ok_or_else(|| AppError::validation("Select a profile."))?;
+            let mut games = Vec::new();
+            for row in data["items"]
+                .as_array()
+                .ok_or_else(malformed)?
+                .iter()
+                .take(50)
+            {
+                let id = format!("/replay{}", row["id"].as_str().ok_or_else(malformed)?);
+                replay_id(&id).ok_or_else(malformed)?;
+                let details = session.map_details(
+                    &serde_json::json!({"kind":"movie","id":id,"name":row["matchup"]}),
+                )?;
+                let mut media = details_item(&details);
+                store.cache_online_item(&scope, &media, Some(&details))?;
+                let entries = store.item_history_entries(
+                    &scope,
+                    &profile,
+                    MediaKind::Movie,
+                    &media.media_ref.id,
+                )?;
+                if let Some(h) = entries.iter().find(|h| !h.completed && h.duration_ms > 0) {
+                    media.position_ms = Some(h.position_ms);
+                    media.duration_ms = Some(h.duration_ms);
+                }
+                games.push(Replay {
+                    media,
+                    date: row["date"].as_str().ok_or_else(malformed)?.to_string(),
+                    league: row["league"].as_str().unwrap_or("NBA").to_string(),
+                    playable: row["playable"].as_bool().unwrap_or(false),
+                });
+            }
+            Ok(games)
         })
     }
     pub async fn search_online(&self, query: &str) -> Result<Vec<MediaItem>, AppError> {

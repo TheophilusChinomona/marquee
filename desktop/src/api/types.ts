@@ -1,5 +1,12 @@
 export type MediaKind = 'live' | 'movie' | 'series';
 
+export interface Replay {
+  media: MediaItem;
+  date: string;
+  league: string;
+  playable: boolean;
+}
+
 export interface MediaRef {
   kind: MediaKind;
   id: string;
@@ -281,6 +288,7 @@ export interface DesktopApi {
   onlineDisconnect?(): Promise<void>;
   onlineCheck?(): Promise<OnlineStatus>;
   onlineImportDevelopment?(args: { baseUrl: string; remember: boolean }): Promise<Bootstrap>;
+  basketballReplays?(): Promise<Replay[]>;
   onlineSearch?(args: { query: string }): Promise<MediaItem[]>;
   bootstrap(): Promise<Bootstrap>;
   providerConnect?(args: ConnectArgs): Promise<Bootstrap>;

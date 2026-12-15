@@ -460,6 +460,13 @@ pub async fn online_import_development(
     }
 }
 #[tauri::command]
+pub async fn basketball_replays(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<crate::online::Replay>, AppError> {
+    state.basketball().await
+}
+
+#[tauri::command]
 pub async fn online_search(
     args: OnlineSearchArgs,
     state: tauri::State<'_, AppState>,

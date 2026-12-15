@@ -11,6 +11,11 @@ class ResolverAuthTest {
         for (code in listOf(200, 206, 401, 403, 404, 416, 429)) assertFalse(retryRelay(code))
     }
 
+    @Test fun localRoutesOnly() {
+        for (ip in listOf("192.168.1.13","100.64.0.1","100.127.3.3","10.0.0.1","172.31.1.4")) assertTrue(privateMediaIp(ip))
+        for (ip in listOf("localhost","100.128.0.1","127.0.0.1","172.32.2.2","192.168.1.256","10.1.1","169.254.169.254","010.0.0.1")) assertFalse(privateMediaIp(ip))
+    }
+
     @Test fun dualAuth() {
         val api = resolverHeaders("id:secret:token", true)
         assertEquals("id", api["CF-Access-Client-Id"])

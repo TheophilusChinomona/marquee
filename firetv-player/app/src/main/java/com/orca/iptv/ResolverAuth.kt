@@ -43,6 +43,7 @@ internal fun resolverMediaFactory(context: Context, url: String): DefaultMediaSo
     if (':' !in key || !isResolverStream(base, url.toHttpUrlOrNull() ?: return null)) return null
     // Network interceptors run once per hop. Redirects and external HLS segments
     // never inherit credentials that were added for a signed relay request.
+    val privateMedia = PrivateMedia(base, key)
     val client = OkHttpClient.Builder()
         .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(40, java.util.concurrent.TimeUnit.SECONDS)
@@ -50,14 +51,15 @@ internal fun resolverMediaFactory(context: Context, url: String): DefaultMediaSo
             // Only retry before delivery starts. Media3 owns mid-stream recovery.
             val request = chain.request()
             val first = try {
-                chain.proceed(request)
+                privateMedia.open(request) ?: chain.proceed(request)
             } catch (timeout: java.net.SocketTimeoutException) {
                 if (chain.call().isCanceled()) throw timeout
                 null
             }
             if (first != null && !retryRelay(first.code)) return@addInterceptor first
             first?.close()
-            chain.proceed(request)
+            if (chain.call().isCanceled()) throw IOException("Cancelled")
+            privateMedia.open(request) ?: chain.proceed(request)
         }.addNetworkInterceptor { chain ->
             val request = chain.request()
             if (!isResolverStream(base, request.url)) return@addNetworkInterceptor chain.proceed(request)

@@ -76,6 +76,7 @@ class LiveGuideActivity : AppCompatActivity() {
     private var favorites = emptyList<Catalog.Item>()
     private var favoriteIds = emptySet<String>()
     private lateinit var shortcuts: LinearLayout
+    private lateinit var basketballButton: TextView
     private var freshNba: Catalog.Section? = null
     private var nbaFetched = 0L
     private var nbaJob: kotlinx.coroutines.Job? = null
@@ -165,6 +166,27 @@ class LiveGuideActivity : AppCompatActivity() {
             LinearLayout.LayoutParams.WRAP_CONTENT,
             dp(40)
         ))
+        basketballButton = MarqueeUi.text(this, "🏀  Basketball replays", 15f, MarqueeUi.INK, MarqueeUi.medium()).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            isFocusable = true
+            setPadding(dp(13), 0, dp(13), 0)
+            background = MarqueeUi.focusSelector(context, 0xCC252525.toInt(), MarqueeUi.INK, 6)
+            setTextColor(MarqueeUi.textColors(MarqueeUi.INK, MarqueeUi.GROUND))
+            setOnFocusChangeListener { v, _ -> MarqueeUi.scaleOnFocus(v, 1.04f) }
+            setOnClickListener { startActivity(BasketballActivity.intent(this@LiveGuideActivity)) }
+            setOnKeyListener { _, key, event ->
+                if (key == KeyEvent.KEYCODE_DPAD_DOWN && event.action == KeyEvent.ACTION_DOWN) {
+                    focusFirstChannel()
+                    true
+                } else false
+            }
+            visibility = if (basketballAvailable()) View.VISIBLE else View.GONE
+        }
+        toolbar.addView(basketballButton, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            dp(34)
+        ).apply { marginStart = dp(12) })
         shortcuts = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         toolbar.addView(shortcuts, LinearLayout.LayoutParams(0, dp(40), 1f))
         content.addView(toolbar, LinearLayout.LayoutParams(
@@ -285,7 +307,7 @@ class LiveGuideActivity : AppCompatActivity() {
         val gridVisibility = if (open) View.VISIBLE else View.GONE
         for (i in 0 until toolbar.childCount) {
             val child = toolbar.getChildAt(i)
-            if (child !== categoryButton) child.visibility = gridVisibility
+            if (child !== categoryButton && child !== basketballButton) child.visibility = gridVisibility
         }
         shortcuts.visibility = if (open) View.GONE else View.VISIBLE
         toolbar.setPadding(dp(if (open) 48 else 26), 0, dp(48), 0)
@@ -551,6 +573,12 @@ class LiveGuideActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         if (::root.isInitialized) {
+            // Online toggle may have changed in Settings; hide the entry without touching focus elsewhere.
+            if (::basketballButton.isInitialized) {
+                val show = basketballAvailable()
+                if (!show && basketballButton.hasFocus()) categoryButton.requestFocus()
+                basketballButton.visibility = if (show) View.VISIBLE else View.GONE
+            }
             refreshFavorites()
             val profile = ProfileStore.activeId(this)
             if (loadedProfile.isNotEmpty() && loadedProfile != profile) {
@@ -804,6 +832,9 @@ class LiveGuideActivity : AppCompatActivity() {
             PlayerActivity.liveIntent(this, client, channel.id, channel.name)
         )
     }
+
+    private fun basketballAvailable(): Boolean =
+        Prefs.onlineEnabled(this) && Prefs.resolverBase(this).isNotBlank()
 
     private fun dp(value: Int): Int = MarqueeUi.dp(this, value)
 

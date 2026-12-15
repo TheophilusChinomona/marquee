@@ -61,6 +61,17 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var watchLedger: WatchLedger
     private var viewingEpoch = 0
     private var viewingYear = 0
+    private var isReplay = false
+    private val metrics = PlaybackBuffer.Metrics { SystemClock.elapsedRealtime() }
+    private var bufferHint: TextView? = null
+    private var failed = false
+    private val showBufferHint = Runnable {
+        bufferHint?.apply { text = "Buffering…"; visibility = View.VISIBLE }
+        handler.postDelayed(slowBufferHint, 7_000L)
+    }
+    private val slowBufferHint = Runnable {
+        bufferHint?.apply { if (visibility == View.VISIBLE && !failed) text = "Still buffering… slow connection" }
+    }
 
     private lateinit var overlay: FrameLayout
     private lateinit var playPause: ImageButton
@@ -128,9 +139,12 @@ class PlayerActivity : AppCompatActivity() {
             episodeIndex = intent.getIntExtra(EXTRA_INDEX, -1)
         }
         startPositionMs = intent.getLongExtra(EXTRA_START, 0L)
-        isLive = itemMode == MODE_LIVE || url.contains("/live/")
+        // Replay ids ("replay:…") behave as normal VOD even if routed via live paths.
+        isReplay = PlaybackBuffer.isReplayId(itemId)
+        isLive = !isReplay && (itemMode == MODE_LIVE || url.contains("/live/"))
 
         buildOverlay()
+        buildBufferHint()
         if (isLive && itemId.isNotBlank()) {
             Prefs.load(this)?.let { creds ->
                 liveListings = LiveListings(liveScope, XtreamClient(creds.server, creds.user, creds.pass)) {
@@ -142,15 +156,17 @@ class PlayerActivity : AppCompatActivity() {
         val view = findViewById<PlayerView>(R.id.player_view)
         val builder = ExoPlayer.Builder(this)
         resolverMediaFactory(this, url)?.let { builder.setMediaSourceFactory(it) }
-        if (!isLive && itemMode == MODE_SERIES) {
-            // Start quickly, then read ahead while playing. Respect low-memory Fire TV heaps.
-            val budget = (Runtime.getRuntime().maxMemory() / 5)
-                .coerceIn(8L shl 20, 48L shl 20).toInt()
+        if (!isLive && url.startsWith("http", ignoreCase = true)) {
+            // Remote movies and series: start quickly, then read ahead (2-5 min when the
+            // heap allows). Byte cap always wins so low-memory Fire TV heaps stay safe.
+            val plan = PlaybackBuffer.plan(Runtime.getRuntime().maxMemory(), itemMode == MODE_SERIES)
             builder.setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                .setBufferDurationsMs(30_000, 120_000, 1_000, 3_000)
-                .setTargetBufferBytes(budget)
+                .setBufferDurationsMs(plan.minBufferMs, plan.maxBufferMs, plan.playbackMs, plan.rebufferMs)
+                .setTargetBufferBytes(plan.targetBytes)
                 .setPrioritizeTimeOverSizeThresholds(false)
+                .setBackBuffer(plan.backBufferMs, false)
                 .build())
+            android.util.Log.i(TAG, "buffer plan max=${plan.maxBufferMs / 1000}s bytes=${plan.targetBytes shr 20}MiB series=${itemMode == MODE_SERIES}")
         }
         val exo = builder.build()
         val preferredLanguage = ProfileStore.subtitleLanguage(this, viewingProfile)
@@ -193,7 +209,32 @@ class PlayerActivity : AppCompatActivity() {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 updateProgress()
+                when (playbackState) {
+                    Player.STATE_BUFFERING -> {
+                        val rebuffer = metrics.onBuffering()
+                        if (!failed) {
+                            handler.removeCallbacks(showBufferHint)
+                            handler.postDelayed(showBufferHint, if (rebuffer) 400L else 1_200L)
+                        }
+                    }
+                    Player.STATE_READY -> {
+                        val first = metrics.startupMs < 0L
+                        metrics.onReady()
+                        clearBufferHint()
+                        failed = false
+                        if (first) android.util.Log.i(TAG, "started startup=${metrics.startupMs}ms live=$isLive")
+                        else if (metrics.lastWaitWasRebuffer) android.util.Log.i(TAG,
+                            "rebuffer #${metrics.rebuffers} wait=${metrics.lastWaitMs}ms")
+                    }
+                    else -> clearBufferHint()
+                }
                 if (playbackState == Player.STATE_ENDED) advanceToNext()
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) metrics.onSeek()
             }
         })
         play(url)
@@ -580,8 +621,39 @@ class PlayerActivity : AppCompatActivity() {
     private fun episodeLabelOf(episode: QueuedEpisode) =
         episodeCaption(episode.season, episode.number, episode.title)
 
+    private fun buildBufferHint() {
+        val root = findViewById<FrameLayout>(R.id.player_root)
+        val hint = MarqueeUi.text(this, "", 16f, MarqueeUi.INK, MarqueeUi.medium()).apply {
+            visibility = View.GONE
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            background = GradientDrawable().apply {
+                setColor(0x99000000.toInt()); cornerRadius = dp(18).toFloat()
+            }
+        }
+        bufferHint = hint
+        root.addView(hint, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(28); marginEnd = dp(36)
+        })
+    }
+
+    private fun clearBufferHint() {
+        handler.removeCallbacks(showBufferHint)
+        handler.removeCallbacks(slowBufferHint)
+        if (!failed) bufferHint?.visibility = View.GONE
+    }
+
+    private fun retryPlayback() {
+        val url = currentUrl ?: return
+        failed = false
+        bufferHint?.visibility = View.GONE
+        player?.let { if (it.currentPosition > 0L) startPositionMs = it.currentPosition }
+        play(url)
+    }
+
     private fun play(url: String) {
         currentUrl = url
+        metrics.onPrepare()
         player?.apply {
             setMediaItem(MediaItem.fromUri(url))
             if (startPositionMs > 0L) seekTo(startPositionMs)
@@ -700,6 +772,11 @@ class PlayerActivity : AppCompatActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         val key = event.keyCode
+        if (failed && event.repeatCount == 0 && (key == KeyEvent.KEYCODE_DPAD_CENTER ||
+                key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
+            retryPlayback()
+            return true
+        }
         if (trackPanel != null || episodePanel?.visibility == View.VISIBLE) {
             if (key == KeyEvent.KEYCODE_BACK) {
                 if (trackPanel != null) closeTracks() else hideEpisodePanel()
@@ -744,6 +821,9 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun handleError(error: PlaybackException) {
         android.util.Log.e("FireIPTV", "playback error ${error.errorCodeName}", error)
+        metrics.onError(error.errorCodeName)
+        // Redacted: symbolic code only, never the message or cause (may carry URLs).
+        android.util.Log.i(TAG, "error code=${error.errorCodeName} ${metrics.summary()}")
         val url = currentUrl ?: return
         if (!triedAlternate) {
             val alternate = when {
@@ -757,6 +837,10 @@ class PlayerActivity : AppCompatActivity() {
                 return
             }
         }
+        failed = true
+        handler.removeCallbacks(showBufferHint)
+        handler.removeCallbacks(slowBufferHint)
+        bufferHint?.apply { text = "Playback failed · press OK to retry"; visibility = View.VISIBLE }
         Toast.makeText(this, "Playback failed: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
     }
 
@@ -844,7 +928,8 @@ class PlayerActivity : AppCompatActivity() {
         val duration = exo.duration
         val position = exo.currentPosition
         accountPlayingTime()
-        if (actualPlayedMs > 0L) {
+        // Replays keep resume history below but never seed recommendations.
+        if (actualPlayedMs > 0L && PlaybackBuffer.reportsAsRecommendationSeed(itemId)) {
             watchLedger.record(viewingProfile, viewingSession, title?.toString().orEmpty(),
                 seriesId.ifBlank { itemId }, if (itemMode == MODE_SERIES) "tv" else "movie", actualPlayedMs, duration.coerceAtLeast(0),
                 year = viewingYear, expectedEpoch = viewingEpoch)
@@ -878,6 +963,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onDestroy() {
         liveScope.cancel()
         handler.removeCallbacksAndMessages(null)
+        android.util.Log.i(TAG, "session ${metrics.summary()}")
         saveProgress()
         player?.release()
         player = null
@@ -888,6 +974,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun dp(value: Int): Int = MarqueeUi.dp(this, value)
 
     companion object {
+        private const val TAG = "MarqueePlayback"
         private const val EXTRA_URL = "url"
         private const val EXTRA_NAME = "name"
         private const val EXTRA_ID = "id"

@@ -1,3 +1,4 @@
+import CategoryPicker from '../components/CategoryPicker';
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import {
@@ -16,6 +17,7 @@ import { useLatestRequest } from '../hooks/useLatestRequest';
 const PAGE_LIMIT = 60;
 
 interface BrowseProps {
+  scope?: string;
   api: DesktopApi;
   kind: Extract<MediaKind, 'movie' | 'series'>;
   dense: boolean;
@@ -26,6 +28,7 @@ interface BrowseProps {
 }
 
 export default function Browse({
+  scope = "default",
   api,
   kind,
   dense,
@@ -130,31 +133,13 @@ export default function Browse({
       </div>
 
       {categories.length > 0 && (
-        <div className="chips section-pad" role="group" aria-label="Categories">
-          <button
-            type="button"
-            className={selectedCategory === '' ? 'chip selected' : 'chip'}
-            onClick={() => {
-              setSelectedCategory('');
-              setOffset(0);
-            }}
-          >
-            All categories
-          </button>
-          {categories.slice(0, 40).map((cat) => (
-            <button
-              type="button"
-              key={cat.id}
-              className={selectedCategory === cat.id ? 'chip selected' : 'chip'}
-              onClick={() => {
-                setSelectedCategory(cat.id);
-                setOffset(0);
-              }}
-            >
-              {cat.name}
-            </button>
-          ))}
-        </div>
+        <CategoryPicker
+          key={scope}
+          scope={scope}
+          categories={categories}
+          selected={selectedCategory}
+          onSelect={(id) => {setSelectedCategory(id);setOffset(0);}}
+        />
       )}
 
       <section className="section-pad">

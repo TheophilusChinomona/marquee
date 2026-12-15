@@ -20,9 +20,13 @@ export default function OnlineConnect({ api, initialUrl, developmentImport, onCo
   async function connect(importDevelopment = false) {
     if (busy) return;
     const secret = token.trim() ? `marquee-v1:${clientSecret}:${token.trim()}` : clientSecret;
+    setError(null);
+    if (!importDevelopment && token.trim() && !baseUrl.trim().toLowerCase().startsWith('https://')) {
+      setError('Use HTTPS for resolver tokens.');
+      return;
+    }
     setToken('');
     setClientSecret('');
-    setError(null);
     setBusy(true);
     try {
       const result = importDevelopment

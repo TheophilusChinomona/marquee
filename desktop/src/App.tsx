@@ -440,6 +440,7 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
           <section className="section-pad"><EmptyState title="Search the online library" description="Find movies and series by title." action="Search online library" onAction={() => go('Search')} /></section>
         ) : page === 'Movies' || page === 'Series' ? (
           <Browse
+            scope={JSON.stringify([state.activeProfileId, state.activeProviderId, page])}
             key={page}
             api={api}
             kind={page === 'Series' ? 'series' : 'movie'}
@@ -509,6 +510,8 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
           <Replays api={api} profile={state.activeProfileId || ''} onPlay={(item, resume) => handleStartPlayback(item.ref, undefined, resume)} />
         ) : page === 'Live TV' ? (
           <LiveGuide
+            scope={JSON.stringify([state.activeProfileId, state.activeProviderId, page])}
+            onReplays={state.online?.connected ? () => go('Replays') : undefined}
             api={api}
             refreshStamp={refreshStamp}
             onPlayChannel={(channel) => handleStartPlayback(channel.ref, undefined, false)}
@@ -552,7 +555,7 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
         </div>
       )}
 
-      {resolving && <div className="resolving-overlay" role="status">Resolving stream...</div>}
+      {resolving && <div className="resolving-overlay" role="status"><div className="playback-start"><span aria-hidden="true" />{lastPlayArgs?.ref.id.includes(':/replay') ? 'Preparing game replay?' : lastPlayArgs?.ref.id.startsWith('online:') ? 'Finding a stream?' : 'Starting playback?'}</div></div>}
 
       {activePlayer && (
         <Player

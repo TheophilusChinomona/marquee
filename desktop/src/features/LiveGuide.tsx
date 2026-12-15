@@ -1,3 +1,4 @@
+import CategoryPicker from '../components/CategoryPicker';
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Globe, Play, Radio } from 'lucide-react';
 import {
@@ -60,6 +61,8 @@ export function selectCurrentAndNextProgram(
 }
 
 interface LiveGuideProps {
+  onReplays?: () => void;
+  scope?: string;
   api: DesktopApi;
   refreshStamp: number;
   nowProvider?: () => number;
@@ -68,6 +71,8 @@ interface LiveGuideProps {
 }
 
 export default function LiveGuide({
+  onReplays,
+  scope = "default",
   api,
   refreshStamp,
   nowProvider = () => Date.now(),
@@ -199,6 +204,7 @@ export default function LiveGuide({
             </span>
           </h1>
         </div>
+        {onReplays && <button className="button secondary" onClick={onReplays}>Basketball replays</button>}
         <span className="subtle">
           <Globe size={14} /> {formatLocalHeaderClock(nowMs)}
         </span>
@@ -276,34 +282,14 @@ export default function LiveGuide({
       )}
 
       {categories.length > 0 && (
-        <div className="chips section-pad" role="group" aria-label="Channel categories">
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedCategory('');
-              setOffset(0);
-            }}
-            className={`chip ${selectedCategory === '' ? 'selected' : ''}`}
-          >
-            All channels
-          </button>
-          {categories.slice(0, 40).map((cat) => (
-            <button
-              type="button"
-              key={cat.id}
-              onClick={() => {
-                setSelectedCategory(cat.id);
-                setOffset(0);
-              }}
-              className={`chip ${selectedCategory === cat.id ? 'selected' : ''}`}
-            >
-              {cat.name}
-            </button>
-          ))}
-          <span className="guide-key">
-            <span /> On now
-          </span>
-        </div>
+        <CategoryPicker
+          key={scope}
+          scope={scope}
+          categories={categories}
+          selected={selectedCategory}
+          onSelect={(id) => {setSelectedCategory(id);setOffset(0);}}
+          live
+        />
       )}
 
       <section className="section-pad guide-wrap">

@@ -157,3 +157,54 @@ fn route_is_private_only() {
         assert!(!private_ip(ip.parse().unwrap()));
     }
 }
+
+#[test]
+fn relay_forwards_ranges_without_client_secrets() {
+    tauri::async_runtime::block_on(async {
+        let origin = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!(
+            "http://{}/stream?t=signed",
+            origin.local_addr().unwrap()
+        ))
+        .unwrap();
+        let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = relay.local_addr().unwrap();
+        let upstream = tokio::spawn(async move {
+            let (mut socket, _) = origin.accept().await.unwrap();
+            let mut buf = [0; 4096];
+            let n = socket.read(&mut buf).await.unwrap();
+            let headers = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+            assert!(headers.contains("range: bytes=10-12"));
+            assert!(!headers.contains("secret"));
+            socket.write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 10-12/44\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc").await.unwrap();
+        });
+        let server = tokio::spawn(async move {
+            let (socket, _) = relay.accept().await.unwrap();
+            serve(
+                socket,
+                &Client::builder().no_proxy().build().unwrap(),
+                url,
+                "/opaque",
+            )
+            .await
+            .unwrap();
+        });
+        let mut player = TcpStream::connect(addr).await.unwrap();
+        player
+            .write_all(
+                b"GET /opaque HTTP/1.1\r\nRange: bytes=10-12\r\nAuthorization: secret\r\n\r\n",
+            )
+            .await
+            .unwrap();
+        let mut text = String::new();
+        timeout(Duration::from_secs(5), player.read_to_string(&mut text))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(text.contains("206 Partial Content"));
+        assert!(text.contains("content-range: bytes 10-12/44"));
+        assert!(text.ends_with("abc"));
+        server.await.unwrap();
+        upstream.await.unwrap();
+    });
+}

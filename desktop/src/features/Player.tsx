@@ -221,7 +221,7 @@ export default function Player({ api, initialSnapshot, onClose, onRetry }: Playe
         </button>
         <div className="player-title">
           <h1>{snapshot.media?.name ?? 'Now Playing'}</h1>
-          {snapshot.episodeTitle && <p>{snapshot.episodeTitle}</p>}
+          {snapshot.episodeTitle && <p>{snapshot.episodeTitle.replace(/^(S\d+ E(\d+))\s*?\s*Episode(?:\s+0*\2)?$/i, '$1')}</p>}
         </div>
         <span className="player-preview-label">
           {isLive ? 'LIVE' : snapshot.status.toUpperCase()}
@@ -474,7 +474,7 @@ export default function Player({ api, initialSnapshot, onClose, onRetry }: Playe
                 <span>
                   S{ep.season} E{ep.number}
                 </span>
-                {ep.title}
+                {!/^episode(?:\s+\d+)?$/i.test(ep.title.trim()) && ep.title}
                 {snapshot.episodeId === ep.episodeId ? <Check size={15} /> : <Play size={14} />}
               </button>
             ))

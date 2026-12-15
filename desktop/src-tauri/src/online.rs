@@ -125,6 +125,9 @@ impl ResolverSession {
             .header("CF-Access-Client-Id", &self.credentials.username)
             .header("CF-Access-Client-Secret", secret);
         if !token.is_empty() {
+            if self.base.scheme() != "https" && self.base.host_str() != Some("127.0.0.1") {
+                return Err(AppError::validation("Use HTTPS for resolver tokens."));
+            }
             request = request.bearer_auth(token);
         }
         let response = request.send().await.map_err(|_| {
@@ -225,10 +228,6 @@ impl ResolverSession {
             .collect()
     }
     pub async fn details(&self, media_ref: &MediaRef) -> Result<MediaDetails, AppError> {
-        if replay_id(self.upstream_id(&media_ref.id)?).is_some() {
-            // Replays have listing metadata cached locally and no /show endpoint.
-            return Err(malformed());
-        }
         let response = self
             .get("show", &[("id", self.upstream_id(&media_ref.id)?)])
             .await?;
@@ -600,7 +599,18 @@ impl AppState {
     pub async fn online_details(&self, media_ref: &MediaRef) -> Result<MediaDetails, AppError> {
         let scope = self.online_scope_for(media_ref)?;
         let cached = self.with_store(|s| s.get_item(&scope, media_ref.kind, &media_ref.id))?;
-        let details = if let Ok((session, generation)) = self.online.session() {
+        let replay = media_ref
+            .id
+            .rsplit_once(':')
+            .is_some_and(|(_, id)| replay_id(id).is_some());
+        let details = if replay {
+            cached
+                .and_then(|(_, json)| json)
+                .and_then(|json| serde_json::from_str(&json).ok())
+                .ok_or_else(|| {
+                    AppError::provider("Refresh basketball replays to reload this game.", true)
+                })?
+        } else if let Ok((session, generation)) = self.online.session() {
             match session.details(media_ref).await {
                 Ok(details) => {
                     self.with_store(|s| {
@@ -997,6 +1007,39 @@ mod tests {
         assert_eq!(episode.title, "Return");
         assert_eq!((episode.season, episode.number), (2, 3));
         assert_eq!(session.upstream_id(&episode.id).unwrap(), "/e12345");
+    }
+
+    #[test]
+    fn replay_resolution_uses_opaque_id_and_separate_auth_headers() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut buf = [0; 8192];
+            let n = socket.read(&mut buf).unwrap();
+            let req = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+            assert!(
+                req.starts_with("get /replays/basketball/resolve?id=0123456789abcdef01234567 ")
+            );
+            assert!(req.contains("authorization: bearer fixture-token"));
+            assert!(req.contains("cf-access-client-secret: fixture-secret\r\n"));
+            let body = r#"{"streamUrl":"https://example.org/stream?t=test"}"#;
+            write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        let session =
+            ResolverSession::new(&base, "test-id", "marquee-v1:fixture-secret:fixture-token")
+                .unwrap();
+        let id = session.title_id("/replay0123456789abcdef01234567").unwrap();
+        let result = tauri::async_runtime::block_on(session.resolve(&id)).unwrap();
+        assert_eq!(result.url, format!("{base}/stream?t=test"));
+        assert_eq!(replay_id("/replayinvalid"), None);
+        server.join().unwrap();
     }
 
     #[test]

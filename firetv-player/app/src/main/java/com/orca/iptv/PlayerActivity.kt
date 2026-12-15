@@ -21,6 +21,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.common.C
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -53,6 +54,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var upNext: TextView
     private var liveMinute = -1L
     private lateinit var viewingProfile: String
+    private var manualSubtitles = false
     private val viewingSession = java.util.UUID.randomUUID().toString()
     private var actualPlayedMs = 0L
     private var playingSinceMs = 0L
@@ -150,9 +152,34 @@ class PlayerActivity : AppCompatActivity() {
                 .build())
         }
         val exo = builder.build()
+        val preferredLanguage = ProfileStore.subtitleLanguage(this, viewingProfile)
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
         player = exo
         view.player = exo
         exo.addListener(object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) {
+                if (manualSubtitles || preferredLanguage.isEmpty() || tracks.groups.isEmpty()) return
+                val choices = buildList {
+                    for (group in tracks.groups) {
+                        if (group.type != C.TRACK_TYPE_TEXT) continue
+                        for (i in 0 until group.length) {
+                            if (!group.isTrackSupported(i)) continue
+                            val format = group.getTrackFormat(i)
+                            add(SubtitleChoice(TrackSelectionOverride(group.mediaTrackGroup, i),
+                                subtitleLanguage(format.language, format.label),
+                                forcedSubtitle(format.selectionFlags and C.SELECTION_FLAG_FORCED != 0, format.label)))
+                        }
+                    }
+                }
+                val choice = preferredSubtitle(preferredLanguage, choices)
+                val current = exo.trackSelectionParameters
+                val updated = current.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, choice == null)
+                    .apply { if (choice != null) setOverrideForType(choice) }.build()
+                if (updated != current) exo.trackSelectionParameters = updated
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 handleError(error)
             }
@@ -355,9 +382,16 @@ class PlayerActivity : AppCompatActivity() {
         val actions = mutableListOf<() -> Unit>()
         for (type in listOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_TEXT)) {
             val groups = exo.currentTracks.groups.filter { it.type == type }
-            if (type == C.TRACK_TYPE_TEXT && groups.isNotEmpty()) {
+            if (type == C.TRACK_TYPE_TEXT) {
+                if (groups.none { group -> (0 until group.length).any { group.isTrackSupported(it) } }) {
+                    names.add("No subtitles available")
+                    actions.add {}
+                    continue
+                }
                 names.add("Subtitles off" + if (groups.none { it.isSelected }) "   ✓" else "")
                 actions.add {
+                    manualSubtitles = true
+                    ProfileStore.setSubtitleLanguage(this, viewingProfile, "")
                     exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                         .clearOverridesOfType(type).setTrackTypeDisabled(type, true).build()
                 }
@@ -369,8 +403,16 @@ class PlayerActivity : AppCompatActivity() {
                     val kind = if (type == C.TRACK_TYPE_AUDIO) "Audio" else "Subtitles"
                     val label = format.label?.takeIf { it.isNotBlank() } ?: format.language?.let { java.util.Locale.forLanguageTag(it).displayLanguage }?.takeIf { it.isNotBlank() }
                         ?: "Track ${names.size + 1}"
-                    names.add("$kind   ·   $label" + if (group.isTrackSelected(i)) "   ✓" else "")
+                    val forced = type == C.TRACK_TYPE_TEXT && format.selectionFlags and C.SELECTION_FLAG_FORCED != 0
+                    val suffix = if (forced && !label.contains("forced", ignoreCase = true)) " (forced)" else ""
+                    names.add("$kind   ·   $label$suffix" + if (group.isTrackSelected(i)) "   ✓" else "")
                     actions.add {
+                        if (type == C.TRACK_TYPE_TEXT) {
+                            manualSubtitles = true
+                            subtitleLanguage(format.language, format.label)?.let {
+                                ProfileStore.setSubtitleLanguage(this, viewingProfile, it)
+                            }
+                        }
                         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                             .setTrackTypeDisabled(type, false)
                             .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i)).build()

@@ -80,6 +80,14 @@ object ProfileStore {
         return profile
     }
 
+    // Empty language means the viewer explicitly switched subtitles off.
+    fun subtitleLanguage(context: Context, id: String): String =
+        prefs(context).getString("subtitles_$id", "en") ?: "en"
+
+    fun setSubtitleLanguage(context: Context, id: String, language: String) {
+        prefs(context).edit().putString("subtitles_$id", language).apply()
+    }
+
     fun remove(context: Context, id: String): Boolean {
         val list = read(context)
         if (list.size <= 1) return false
@@ -89,6 +97,7 @@ object ProfileStore {
             prefs(context).edit().putString(KEY_ACTIVE, list.first().id).apply()
         }
         Prefs.clearRecents(context, id)
+        prefs(context).edit().remove("subtitles_$id").apply()
         LiveChoices.clear(context, id)
         FavoriteStore.clear(context, id)
         HistoryStore.clear(context, id)

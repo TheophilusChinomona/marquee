@@ -107,7 +107,7 @@ npx tauri build --config src-tauri/tauri.linux.conf.json --bundles deb,appimage
 ## Platform Notes & Known Limits
 
 - **Embedded playback runtime**: Windows bundles pinned `libmpv-2.dll` (mpv 0.42.0 LGPL); see `resources/THIRD_PARTY_NOTICES.md`.
-- **Linux display modes**: X11 and XWayland use an embedded video window. Native Wayland lets libmpv open its own window. To request the embedded layout on a Wayland desktop with XWayland available, launch with `GDK_BACKEND=x11`.
+- **Linux display modes**: X11 and XWayland use an embedded video window. Marquee defaults to `GDK_GL=disable` on X11 to avoid a black video surface with incompatible GTK visuals. This leaves mpv GPU rendering enabled. Native Wayland lets libmpv open its own window. To request the embedded layout on a Wayland desktop with XWayland available, launch with `GDK_BACKEND=x11`.
 - **Desktop updates**: Installed release builds check on startup and offer **Update and restart**. You can also check in **Settings → About Marquee**. Windows NSIS and Linux AppImage support signed in-app installation; Debian users download and install the new `.deb` manually. Background network failures never block app startup. Development builds and browser previews do not check production updates.
 - **First updater-enabled installation**: Existing `0.1.0` builds have no updater. Download and install an updater-enabled release once; later releases appear in the app. Installation saves playback and restarts Marquee only after you choose to update.
 - **Troubleshooting**: If playback reports *"Player runtime unavailable"*, re-run `scripts/setup-mpv.ps1` (Windows) or install `libmpv2` / re-run `scripts/setup-mpv.sh` (Linux).

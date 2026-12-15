@@ -33,6 +33,7 @@ internal class LivePreview(
         descendantFocusability = FOCUS_BLOCK_DESCENDANTS
     }
     private val logo = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+    private val badge = MarqueeUi.badge(context, "● LIVE", live = true)
     private val station = MarqueeUi.text(context, "", 17f, MarqueeUi.INK, MarqueeUi.medium())
     private val title = MarqueeUi.text(context, "", 46f, MarqueeUi.INK, MarqueeUi.display())
     private val next = MarqueeUi.text(context, "", 18f, MarqueeUi.INK, MarqueeUi.medium())
@@ -66,7 +67,7 @@ internal class LivePreview(
         details.orientation = LinearLayout.VERTICAL
         details.visibility = GONE
         val byline = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        byline.addView(MarqueeUi.badge(context, "● LIVE", live = true))
+        byline.addView(badge)
         byline.addView(station, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
         details.addView(byline)
         listOf(title, station, next).forEach {
@@ -110,10 +111,27 @@ internal class LivePreview(
     fun bind(item: Catalog.Item, schedule: LiveSchedule?, now: Long) {
         details.visibility = VISIBLE
         val current = schedule?.current(now)
-        val name = Catalog.displayName(item.name)
-        station.text = if (current == null) "Live TV" else name
-        title.text = current?.title ?: name
-        description.text = current?.description?.trim()
+        val name = channelLabel(item.name)
+        val game = LiveChoices.game(item.name, now)
+        badge.text = when {
+            game == null -> "● LIVE"
+            current != null && game.tip?.let { it <= now } != false -> "ON NOW"
+            else -> "NBA"
+        }
+        station.text = if (game != null) game.label(now) else if (current == null) {
+            Catalog.liveSections.firstOrNull { it.id == item.categoryId }
+                ?.let { CategoryNames.parse(it.name).line } ?: "Live TV"
+        } else name
+        title.text = game?.teams ?: current?.title ?: name
+        description.text = current?.description?.trim().orEmpty().ifBlank {
+            when {
+                current != null -> ""
+                schedule == null -> "Checking programme times…"
+                schedule.next(now) != null -> ""
+                game != null -> "Hold OK on a channel to save it"
+                else -> "No programme times available"
+            }
+        }
         description.visibility = if (description.text.isBlank()) GONE else VISIBLE
         timing.visibility = if (current == null) GONE else VISIBLE
         if (current != null) {
@@ -130,6 +148,15 @@ internal class LivePreview(
         logo.visibility = VISIBLE
         ImageLoader.load(item.icon, logo)
         schedulePreview()
+    }
+
+    fun clear() {
+        channel = null
+        removeCallbacks(tune)
+        player?.stop()
+        video.visibility = INVISIBLE
+        logo.visibility = GONE
+        details.visibility = GONE
     }
 
     private fun schedulePreview() {

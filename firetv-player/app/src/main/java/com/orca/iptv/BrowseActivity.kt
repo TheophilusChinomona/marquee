@@ -13,10 +13,14 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withPermit
 
 class BrowseActivity : AppCompatActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var request: Job? = null
+    private var enrichment: Job? = null
+    private val previewSlot = kotlinx.coroutines.sync.Semaphore(1)
+    private var movingRow = false
     private lateinit var client: XtreamClient
     private val mode by lazy { intent.getIntExtra(EXTRA_MODE, MODE_LIVE) }
     private val movies get() = mode == MODE_VOD
@@ -173,15 +177,21 @@ class BrowseActivity : AppCompatActivity() {
                 }
             }
             if (!drawer.isShown) {
+                if (movingRow && event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER) return true
                 val toolbar = categoryButton.isFocused || sort.isFocused
                 when (event.keyCode) {
                     KeyEvent.KEYCODE_DPAD_UP -> {
                         if (toolbar) return nav.focusActiveTab()
-                        if ((grid.hasFocus() && index < COLUMNS) || status.isFocused) return categoryButton.requestFocus()
+                        if (status.isFocused || (grid.hasFocus() && index < COLUMNS)) {
+                            if (event.repeatCount == 0) categoryButton.requestFocus()
+                            return true
+                        }
+                        if (grid.hasFocus()) return moveRow(false)
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
                         if (nav.hasFocus()) return categoryButton.requestFocus()
                         if (toolbar) { focusTitle(); return true }
+                        if (grid.hasFocus()) return moveRow(true)
                     }
                     KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                         if (movies && grid.hasFocus()) {
@@ -199,7 +209,29 @@ class BrowseActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    // A row may be entirely off screen. Park focus on the grid while its children
+    // are recycled so Android never chooses the first nav tab as a fallback.
+    private fun moveRow(down: Boolean): Boolean {
+        val target = adjacentRow(index, cards.itemCount, COLUMNS, down)
+        if (target == index) return true
+        val layout = grid.layoutManager as GridLayoutManager
+        movingRow = true
+        grid.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        grid.requestFocus()
+        layout.scrollToPositionWithOffset(target, 0)
+        grid.doOnNextLayout {
+            grid.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            movingRow = false
+            if (!drawer.isShown) {
+                val view = layout.findViewByPosition(target) ?: grid.getChildAt(0)
+                view?.requestFocus()
+            }
+        }
+        return true
+    }
+
     private fun loading() {
+        enrichment?.cancel()
         status.visibility = View.GONE
         findViewById<View>(R.id.progress).visibility = View.VISIBLE
         sort.isEnabled = false
@@ -255,6 +287,30 @@ class BrowseActivity : AppCompatActivity() {
         if (focused != item) {
             focused = item
             banner.show(item)
+            enrichment?.cancel()
+            enrichment = scope.launch {
+                // Skip transient selections and share the result with the detail screen.
+                delay(if (movies) 350L else 650L)
+                val info = item.summary
+                if (movies && info.plot.isNotBlank() && info.backdrop.isNotBlank()) return@launch
+                val extra = previewSlot.withPermit {
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            if (movies) client.movieDetails(item.id).let {
+                                XtreamClient.Summary(it.backdrop, it.plot, it.genre, it.releaseDate.take(4), it.rating)
+                            } else client.seriesDetails(item.id).let {
+                                XtreamClient.Summary(it.backdrop, it.plot, it.genre, it.releaseDate.take(4), it.rating)
+                            }
+                        }.getOrNull()
+                    }
+                } ?: return@launch
+                if (focused != item) return@launch
+                banner.show(item.copy(summary = XtreamClient.Summary(
+                    info.backdrop.ifBlank { extra.backdrop.takeIf { it.startsWith("http") }.orEmpty() },
+                    info.plot.ifBlank { extra.plot }, info.genre.ifBlank { extra.genre },
+                    info.year.ifBlank { extra.year }, ratingText(info.rating) ?: extra.rating
+                )))
+            }
         }
     }
 

@@ -265,13 +265,13 @@ class DetailActivity : AppCompatActivity() {
             ?: Regex("""(19|20)\d{2}""").find(itemName)?.value
         if (year != null) bits.add(year)
         data?.genre?.takeIf { it.isNotBlank() }?.let { bits.add(it) }
-        data?.rating?.takeIf { it.isNotBlank() && it != "0" }?.let { bits.add("★ $it") }
+        ratingText(data?.rating)?.let { bits.add("★ $it") }
         data?.durationMinutes?.takeIf { it > 0 }?.let { bits.add("${it / 60}h ${it % 60}m") }
         if (bits.isEmpty()) bits.add("Movie")
         meta.text = bits.joinToString("  •  ")
         plot.text = data?.plot?.takeIf { it.isNotBlank() }
             ?: "A hand-picked title from your provider. Press Play to start."
-        ImageLoader.load(data?.backdrop?.ifBlank { itemIcon } ?: itemIcon, backdrop)
+        ImageLoader.load(data?.backdrop?.ifBlank { itemIcon } ?: itemIcon, backdrop, itemIcon)
     }
 
     private fun play() {

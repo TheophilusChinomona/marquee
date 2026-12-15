@@ -138,7 +138,18 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         val view = findViewById<PlayerView>(R.id.player_view)
-        val exo = ExoPlayer.Builder(this).build()
+        val builder = ExoPlayer.Builder(this)
+        if (!isLive && itemMode == MODE_SERIES) {
+            // Start quickly, then read ahead while playing. Respect low-memory Fire TV heaps.
+            val budget = (Runtime.getRuntime().maxMemory() / 5)
+                .coerceIn(8L shl 20, 48L shl 20).toInt()
+            builder.setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                .setBufferDurationsMs(30_000, 120_000, 1_000, 3_000)
+                .setTargetBufferBytes(budget)
+                .setPrioritizeTimeOverSizeThresholds(false)
+                .build())
+        }
+        val exo = builder.build()
         player = exo
         view.player = exo
         exo.addListener(object : Player.Listener {
@@ -523,23 +534,8 @@ class PlayerActivity : AppCompatActivity() {
         controlActions.getOrNull(controlIndex)?.second?.invoke()
     }
 
-    private fun episodeLabelOf(episode: QueuedEpisode): String {
-        val prefix = when {
-            episode.season > 0 && episode.number > 0 -> "S${episode.season} E${episode.number}"
-            episode.number > 0 -> "E${episode.number}"
-            else -> ""
-        }
-        // Some providers name the episode with its own code ("S01E05");
-        // echoing that next to the season/episode number reads as noise.
-        val title = episode.title
-        val redundant = title.isBlank() ||
-            (episode.number > 0 && EPISODE_CODE.matches(title.trim()))
-        return when {
-            prefix.isBlank() -> title
-            redundant -> prefix
-            else -> "$prefix · $title"
-        }
-    }
+    private fun episodeLabelOf(episode: QueuedEpisode) =
+        episodeCaption(episode.season, episode.number, episode.title)
 
     private fun play(url: String) {
         currentUrl = url
@@ -849,7 +845,6 @@ class PlayerActivity : AppCompatActivity() {
     private fun dp(value: Int): Int = MarqueeUi.dp(this, value)
 
     companion object {
-        private val EPISODE_CODE = Regex("^[Ss]\\d{1,2}\\s*[Ee]\\d{1,3}$")
         private const val EXTRA_URL = "url"
         private const val EXTRA_NAME = "name"
         private const val EXTRA_ID = "id"
@@ -866,7 +861,7 @@ class PlayerActivity : AppCompatActivity() {
         private const val EXTRA_START = "start_position"
 
         fun liveIntent(context: Context, client: XtreamClient, id: String, name: String): Intent =
-            intent(context, client.liveUrl(id), name, id, MODE_LIVE)
+            intent(context, client.liveUrl(id), channelLabel(name), id, MODE_LIVE)
 
         fun intent(
             context: Context,

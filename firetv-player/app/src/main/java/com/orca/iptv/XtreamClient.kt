@@ -83,10 +83,23 @@ class XtreamClient(server: String, private val user: String, private val pass: S
         val seasons: List<SeasonDetails>
     )
 
+    private val account = Creds(server, user, pass)
+    private companion object {
+        val sports = ProviderCache<List<Catalog.Item>>(1, 90_000)
+        val shows = ProviderCache<SeriesDetails>(3, 180_000)
+        val movies = ProviderCache<MovieDetails>(32, 300_000)
+        val seriesShelves = ProviderCache<List<Stream>>(1, 120_000)
+    }
+
     private val base = server.trim().trimEnd('/')
     private val auth = "username=${enc(user)}&password=${enc(pass)}"
 
     fun accountInfo(): JSONObject = JSONObject(fetch("$base/player_api.php?$auth"))
+
+    fun sportsChannels(categoryId: String): List<Catalog.Item> = sports.get(account, categoryId) {
+        streams("get_live_streams", categoryId).filter { isChannel(it.name) }
+            .map { Catalog.Item(it.id, it.name, categoryId, it.icon, it.ext) }
+    }
 
     fun categories(action: String): List<Category> {
         val arr = JSONArray(fetch("$base/player_api.php?$auth&action=$action"))
@@ -106,6 +119,7 @@ class XtreamClient(server: String, private val user: String, private val pass: S
         val out = ArrayList<Stream>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
+            if (action == "get_live_streams" && o.optString("category_id").let { it.isNotBlank() && it != categoryId }) continue
             val id = o.optString("stream_id")
             if (id.isBlank()) continue
             out.add(
@@ -121,7 +135,10 @@ class XtreamClient(server: String, private val user: String, private val pass: S
         return out
     }
 
-    fun series(categoryId: String): List<Stream> {
+    fun series(categoryId: String): List<Stream> =
+        seriesShelves.get(account, categoryId) { fetchSeries(categoryId) }
+
+    private fun fetchSeries(categoryId: String): List<Stream> {
         val url = "$base/player_api.php?$auth&action=get_series&category_id=${enc(categoryId)}"
         val arr = JSONArray(fetch(url))
         val out = ArrayList<Stream>(arr.length())
@@ -142,7 +159,10 @@ class XtreamClient(server: String, private val user: String, private val pass: S
         return out
     }
 
-    fun seriesDetails(seriesId: String): SeriesDetails {
+    fun seriesDetails(seriesId: String): SeriesDetails =
+        shows.get(account, seriesId) { fetchSeriesDetails(seriesId) }
+
+    private fun fetchSeriesDetails(seriesId: String): SeriesDetails {
         val url = "$base/player_api.php?$auth&action=get_series_info&series_id=${enc(seriesId)}"
         val root = JSONObject(fetch(url))
         val info = root.optJSONObject("info") ?: JSONObject()
@@ -202,7 +222,10 @@ class XtreamClient(server: String, private val user: String, private val pass: S
         )
     }
 
-    fun movieDetails(vodId: String): MovieDetails {
+    fun movieDetails(vodId: String): MovieDetails =
+        movies.get(account, vodId) { fetchMovieDetails(vodId) }
+
+    private fun fetchMovieDetails(vodId: String): MovieDetails {
         val url = "$base/player_api.php?$auth&action=get_vod_info&vod_id=${enc(vodId)}"
         val root = JSONObject(fetch(url))
         val info = root.optJSONObject("info") ?: JSONObject()

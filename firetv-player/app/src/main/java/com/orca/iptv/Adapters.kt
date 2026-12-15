@@ -78,6 +78,12 @@ internal class StreamAdapter(
 
     override fun getItemCount() = items.size
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(parent.context)
+
+    override fun onViewRecycled(holder: Holder) {
+        holder.art.tag = null
+        holder.art.setImageDrawable(null)
+        super.onViewRecycled(holder)
+    }
     override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) {
         if (payloads.isEmpty()) onBindViewHolder(holder, position)
         else holder.updateState(items[position])

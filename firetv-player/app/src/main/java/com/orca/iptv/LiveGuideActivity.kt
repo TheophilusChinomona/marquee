@@ -75,6 +75,12 @@ class LiveGuideActivity : AppCompatActivity() {
     private var allChannels: List<Catalog.Item> = emptyList()
     private var favorites = emptyList<Catalog.Item>()
     private var favoriteIds = emptySet<String>()
+    private lateinit var shortcuts: LinearLayout
+    private var freshNba: Catalog.Section? = null
+    private var nbaFetched = 0L
+    private var nbaJob: kotlinx.coroutines.Job? = null
+    private var allFeeds = false
+    private var loadedProfile = ""
     private var currentCategory: Catalog.Section? = null
     private var categoryOverlay: FrameLayout? = null
     private var sharedScrollX = 0
@@ -158,6 +164,8 @@ class LiveGuideActivity : AppCompatActivity() {
             LinearLayout.LayoutParams.WRAP_CONTENT,
             dp(40)
         ))
+        shortcuts = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        toolbar.addView(shortcuts, LinearLayout.LayoutParams(0, dp(40), 1f))
         content.addView(toolbar, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(58)
@@ -278,6 +286,7 @@ class LiveGuideActivity : AppCompatActivity() {
             val child = toolbar.getChildAt(i)
             if (child !== categoryButton) child.visibility = gridVisibility
         }
+        shortcuts.visibility = if (open) View.GONE else View.VISIBLE
         toolbar.setPadding(dp(if (open) 48 else 26), 0, dp(48), 0)
         categoryButton.maxWidth = dp(if (open) 380 else 314)
         headerRow.visibility = gridVisibility
@@ -338,14 +347,13 @@ class LiveGuideActivity : AppCompatActivity() {
                     .flatMap { it.items.asSequence() }
                     .distinctBy { it.id }
                     .toList()
-                adapter.submit(allChannels)
-                updateCategoryLabel()
+                loadedProfile = ProfileStore.activeId(this@LiveGuideActivity)
                 progress.visibility = View.GONE
                 if (allChannels.isEmpty()) {
                     status.text = "No live channels found."
                     status.visibility = View.VISIBLE
                 } else {
-                    list.post { focusFirstChannel() }
+                    openPreferred()
                 }
             } catch (error: Exception) {
                 status.text = "Could not load guide: ${error.message}"
@@ -363,17 +371,120 @@ class LiveGuideActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyCategory(section: Catalog.Section?) {
+    private fun openPreferred() {
+        applyCategory(LiveChoices.preferred(this, sections).firstOrNull() ?: favoriteSection())
+    }
+
+    private fun togglePin(section: Catalog.Section) {
+        val added = LiveChoices.toggle(this, section.id)
+        Toast.makeText(this, if (added) "Pinned first for this profile" else "Category unpinned", Toast.LENGTH_SHORT).show()
+        applyCategory(section)
+    }
+
+    private fun updateShortcuts() {
+        shortcuts.removeAllViews()
+        fun shortcut(label: String, click: () -> Unit) {
+            val button = MarqueeUi.text(this, label, 15f, MarqueeUi.INK, MarqueeUi.medium()).apply {
+                gravity = Gravity.CENTER
+                isFocusable = true
+                setPadding(dp(13), 0, dp(13), 0)
+                background = MarqueeUi.focusSelector(context, 0xCC252525.toInt(), MarqueeUi.INK, 6)
+                setTextColor(MarqueeUi.textColors(MarqueeUi.INK, MarqueeUi.GROUND))
+                setOnClickListener { click() }
+                setOnKeyListener { _, key, event ->
+                    if (key == KeyEvent.KEYCODE_DPAD_DOWN && event.action == KeyEvent.ACTION_DOWN) {
+                        focusFirstChannel()
+                        true
+                    } else false
+                }
+            }
+            shortcuts.addView(button, LinearLayout.LayoutParams(-2, dp(34)).apply { marginStart = dp(9) })
+        }
+        val selected = currentCategory
+        if (selected != null && selected.id != FAVORITES_ID) {
+            shortcut(if (selected.id in LiveChoices.pins(this)) "★  Unpin" else "☆  Pin first") { togglePin(selected) }
+        }
+        if (LiveChoices.nba(selected)) {
+            shortcut(if (allFeeds) "Games" else "All feeds") { applyCategory(selected, !allFeeds) }
+        } else {
+            sections.firstOrNull(LiveChoices::nba)?.let { nba -> shortcut("USA NBA") { applyCategory(nba) } }
+        }
+        if (selected?.id != FAVORITES_ID) {
+            favoriteSection()?.let { saved -> shortcut("★  My channels") { applyCategory(saved) } }
+        }
+        if (selected != null) shortcut("All channels") { applyCategory(null) }
+        if (selected == null && favorites.isEmpty()) {
+            shortcuts.addView(MarqueeUi.text(this, "Hold OK to save a channel", 14f, MarqueeUi.SAND).apply {
+                setPadding(dp(16), 0, 0, 0)
+            })
+        }
+    }
+
+    private fun applyCategory(section: Catalog.Section?, feeds: Boolean = false) {
+        allFeeds = feeds
         currentCategory = section
-        val channels = section?.items?.distinctBy { it.id } ?: allChannels
+        val nba = LiveChoices.nba(section)
+        val time = System.currentTimeMillis()
+        if (nba && section != null && time - nbaFetched > 90_000 && nbaJob?.isActive != true) {
+            nbaJob = scope.launch {
+                val rows = withContext(Dispatchers.IO) {
+                    runCatching { client.sportsChannels(section.id) }.getOrNull()
+                }
+                if (rows != null) {
+                    nbaFetched = System.currentTimeMillis()
+                    freshNba = section.copy(items = rows)
+                }
+                if (currentCategory?.id == section.id) {
+                    if (rows != null) showChannels(rows, true) else {
+                        nbaJob = null
+                        showChannels(section.items, true)
+                        Toast.makeText(this@LiveGuideActivity, "Couldn’t refresh games. Showing saved listings.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+        val items = if (nba) freshNba?.items ?: section?.items.orEmpty() else section?.items ?: allChannels
+        showChannels(items, nba)
+    }
+
+    private fun showChannels(items: List<Catalog.Item>, nba: Boolean) {
+        val time = System.currentTimeMillis()
+        val games = if (nba && !allFeeds) LiveChoices.games(items, time) else emptyList()
+        val channels = when {
+            nba && !allFeeds -> games + items.filter { it.name.contains("NBA TV", ignoreCase = true) }
+            else -> items.filter { LiveChoices.visible(it, time) }
+        }.distinctBy { it.id }
+        status.visibility = View.GONE
         adapter.submit(channels)
         updateCategoryLabel()
+        updateShortcuts()
+        if (channels.isEmpty()) {
+            preview.clear()
+            focusedChannel = null
+            detailTitle.text = ""
+            detailInfo.text = ""
+            status.text = when {
+                nba && nbaJob?.isActive == true && freshNba == null -> "Checking games…"
+                nba && !allFeeds -> "No scheduled games found. Try All feeds."
+                else -> "No active channels here."
+            }
+            status.visibility = View.VISIBLE
+            categoryButton.requestFocus()
+            return
+        }
+        if (nba && !allFeeds) {
+            categoryButton.text = when {
+                freshNba == null && nbaJob?.isActive == true -> "USA NBA  ·  Checking games…"
+                games.isEmpty() -> "USA NBA  ·  No listed games  ▾"
+                else -> "USA NBA  ·  Games  ▾"
+            }
+        }
         list.scrollToPosition(0)
-        list.post { focusFirstChannel() }
+        list.post { if (categoryOverlay == null) focusFirstChannel() }
     }
 
     private fun updateCategoryLabel() {
-        val name = currentCategory?.name ?: "All channels"
+        val name = if (LiveChoices.nba(currentCategory)) "USA NBA" else currentCategory?.name ?: "All channels"
         categoryButton.text = "${CategoryNames.parse(name).line}  ▾"
         countLabel.text = if (adapter.itemCount == 1) "1 channel" else "${adapter.itemCount} channels"
     }
@@ -392,7 +503,7 @@ class LiveGuideActivity : AppCompatActivity() {
             return
         }
         val program = focusedProgram ?: schedule?.current(now)
-        val name = Catalog.displayName(channel.name)
+        val name = channelLabel(channel.name)
         detailTitle.text = program?.let { "${it.title}   ·   $name" } ?: name
         val slot = program?.let { "${guideTime(it.startMs)} – ${guideTime(it.endMs)}" }
         val description = program?.description?.trim().orEmpty()
@@ -407,16 +518,20 @@ class LiveGuideActivity : AppCompatActivity() {
         detailInfo.visibility = View.VISIBLE
     }
 
-    private fun favoriteSection() = favorites.takeIf { it.isNotEmpty() }?.let {
+    private fun favoriteSection() = favorites.mapNotNull { saved ->
+        if (!LiveChoices.eventSlot(saved.name)) saved
+        else freshNba?.items?.find { it.id == saved.id } ?: saved.takeIf { freshNba == null }
+    }.filter { LiveChoices.visible(it, System.currentTimeMillis()) }.takeIf { it.isNotEmpty() }?.let {
         Catalog.Section(FAVORITES_ID, "My channels", it)
     }
 
     private fun refreshFavorites() {
         val saved = FavoriteStore.all(this, ProfileStore.activeId(this))
-            .filter { it.mode == MODE_LIVE }.map { it.toItem() }
+            .filter { it.mode == MODE_LIVE && isChannel(it.name) }.map { it.toItem() }
         if (favorites == saved) return
         favorites = saved
         favoriteIds = saved.mapTo(mutableSetOf()) { it.id }
+        if (::shortcuts.isInitialized && ::list.isInitialized) updateShortcuts()
         if (currentCategory?.id == FAVORITES_ID) {
             // Return to the full guide when the last saved channel is removed.
             applyCategory(favoriteSection())
@@ -431,6 +546,11 @@ class LiveGuideActivity : AppCompatActivity() {
         super.onStart()
         if (::root.isInitialized) {
             refreshFavorites()
+            val profile = ProfileStore.activeId(this)
+            if (loadedProfile.isNotEmpty() && loadedProfile != profile) {
+                loadedProfile = profile
+                openPreferred()
+            }
             clock.run()
         }
     }
@@ -453,7 +573,7 @@ class LiveGuideActivity : AppCompatActivity() {
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
         panel.addView(
-            MarqueeUi.text(this, "Category", 13f, MarqueeUi.SAND, MarqueeUi.medium()).apply {
+            MarqueeUi.text(this, "Hold OK to pin a category first", 13f, MarqueeUi.SAND, MarqueeUi.medium()).apply {
                 setPadding(dp(16), dp(6), dp(16), dp(6))
                 letterSpacing = 0.12f
             }
@@ -470,9 +590,11 @@ class LiveGuideActivity : AppCompatActivity() {
         ))
 
         val options = ArrayList<Pair<String, Catalog.Section?>>()
+        val pinned = LiveChoices.preferred(this, sections)
+        pinned.forEach { options.add("★  " + CategoryNames.parse(it.name).shelf to it) }
         options.add("All channels" to null)
         favoriteSection()?.let { options.add("★  My channels" to it) }
-        sections
+        sections.filterNot { it in pinned }
             .map { it to CategoryNames.parse(it.name) }
             .sortedWith(compareBy({ CategoryNames.sortKey(it.second.chip) }, { it.second.shelf }))
             .forEach { (section, label) -> options.add(label.line to section) }
@@ -481,7 +603,7 @@ class LiveGuideActivity : AppCompatActivity() {
         var lastChip: String? = null
         options.forEach { (label, section) ->
             // Language headers keep 140 raw categories scannable.
-            val chip = section?.takeUnless { it.id == FAVORITES_ID }?.let { CategoryNames.parse(it.name).chip } ?: CategoryLabel.ALL
+            val chip = section?.takeUnless { it.id == FAVORITES_ID || it in pinned }?.let { CategoryNames.parse(it.name).chip } ?: CategoryLabel.ALL
             if (chip != lastChip) {
                 lastChip = chip
                 items.addView(
@@ -517,6 +639,11 @@ class LiveGuideActivity : AppCompatActivity() {
                     )
                 )
                 setOnFocusChangeListener { v, _ -> MarqueeUi.scaleOnFocus(v, 1.02f) }
+                if (section != null && section.id != FAVORITES_ID) setOnLongClickListener {
+                    closeCategoryMenu(restoreFocus = false)
+                    togglePin(section)
+                    true
+                }
                 setOnClickListener {
                     closeCategoryMenu(restoreFocus = false)
                     applyCategory(section)
@@ -777,17 +904,17 @@ class LiveGuideActivity : AppCompatActivity() {
             subView.text = when {
                 program != null -> (if (saved) "★  " else "") + program.title
                 saved -> "★  MY LIST"
-                else -> "LIVE"
+                LiveChoices.eventSlot(item.name) -> LiveChoices.game(item.name, now)?.label(now).orEmpty()
+                else -> if (guideOpen) "LIVE" else "Channel ${bindingAdapterPosition + 1}"
             }
         }
 
         fun bind(item: Catalog.Item, position: Int) {
             channel = item
-            nameView.text = Catalog.displayName(item.name)
+            nameView.text = channelLabel(item.name)
             ImageLoader.load(item.icon, logo)
             row.setBackgroundColor(if (!guideOpen || position % 2 == 0) 0 else 0x08FFFFFF)
             nameView.maxLines = if (guideOpen) 1 else 2
-            channelCell.layoutParams.height = dp(if (guideOpen) 76 else 88)
             scroller.visibility = if (guideOpen) View.VISIBLE else View.GONE
             if (!guideOpen) unregisterScroller(scroller)
             else if (row.isAttachedToWindow) registerScroller(scroller)
@@ -848,7 +975,7 @@ class LiveGuideActivity : AppCompatActivity() {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        val subView = MarqueeUi.text(this, "LIVE", 16f, MarqueeUi.SAND, MarqueeUi.body()).apply {
+        val subView = MarqueeUi.text(this, "LIVE", 14f, MarqueeUi.SAND, MarqueeUi.body()).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }

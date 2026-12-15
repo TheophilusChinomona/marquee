@@ -63,9 +63,9 @@ internal class BrowseBanner(
     fun show(item: XtreamClient.Stream) {
         val info = item.summary
         title.text = Catalog.displayName(item.name).removeSuffix(" (${info.year})")
-        val stars = info.rating.takeIf { (it.toFloatOrNull() ?: 0f) > 0 }?.let { "★ $it" }.orEmpty()
+        val stars = ratingText(info.rating)?.let { "★ $it" }.orEmpty()
         meta.text = listOf(info.year, stars, info.genre).filter(String::isNotBlank).joinToString("    ·    ")
         description.text = info.plot.ifBlank { "$action     ·     Hold OK to change My List" }
-        ImageLoader.load(info.backdrop.ifBlank { item.icon }, art)
+        ImageLoader.load(info.backdrop.ifBlank { item.icon }, art, item.icon)
     }
 }

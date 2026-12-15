@@ -177,7 +177,7 @@ class MarqueeHeroView(
         if (year != null) pieces.add(year)
         val genre = info?.genre?.takeIf { it.isNotBlank() }
         if (genre != null) pieces.add(genre.split(",").take(2).joinToString(" / ").trim())
-        val rating = info?.rating?.takeIf { it.isNotBlank() && it != "0" }
+        val rating = ratingText(info?.rating)
         if (rating != null) pieces.add("★ $rating")
         val duration = info?.durationMinutes?.takeIf { it > 0 }
         if (duration != null) pieces.add("${duration / 60}h ${duration % 60}m")
@@ -186,7 +186,7 @@ class MarqueeHeroView(
 
         plot.text = info?.plot?.trim().orEmpty()
         plot.visibility = if (plot.text.isBlank()) GONE else VISIBLE
-        ImageLoader.load(info?.backdrop?.ifBlank { item.icon } ?: item.icon, image)
+        ImageLoader.load(info?.backdrop?.ifBlank { item.icon } ?: item.icon, image, item.icon)
         listButton.text = if (FavoriteStore.isFavorite(context, ProfileStore.activeId(context), item.id, itemMode)) {
             "✓  In My List"
         } else {
@@ -412,7 +412,7 @@ private class MarqueeCardView(
 
     fun bind(card: MarqueeCardItem) {
         this.card = card
-        title.text = Catalog.displayName(card.item.name)
+        title.text = if (card.mode == MODE_LIVE) channelLabel(card.item.name) else Catalog.displayName(card.item.name)
         meta.text = card.meta ?: when (card.mode) {
             MODE_LIVE -> "Live TV"
             MODE_SERIES -> "Series"

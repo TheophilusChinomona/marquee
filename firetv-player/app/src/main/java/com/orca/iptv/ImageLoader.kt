@@ -21,13 +21,21 @@ object ImageLoader {
     private val pool = ThreadPoolExecutor(2, 2, 0L, TimeUnit.MILLISECONDS,
         ArrayBlockingQueue<Runnable>(32), ThreadPoolExecutor.DiscardOldestPolicy())
 
-    fun load(url: String?, view: ImageView) {
+    // Keep the latest full-width artwork request out of the poster backlog.
+    private val featured = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
+        ArrayBlockingQueue<Runnable>(1), ThreadPoolExecutor.DiscardOldestPolicy())
+
+    fun load(url: String?, view: ImageView, fallback: String? = null) {
+        val banner = view is BillboardArt
+        val retain = banner && view.tag != null && (view.tag == url || view.tag == fallback) &&
+            view.drawable is android.graphics.drawable.BitmapDrawable
+        if (retain && view.tag == url) return
         view.tag = url
         if (url.isNullOrBlank()) {
             view.setImageResource(R.drawable.image_placeholder)
             return
         }
-        val targetWidth = (view.width.takeIf { it > 0 } ?: view.layoutParams?.width?.takeIf { it > 0 } ?: 960).coerceIn(96, 1920)
+        val targetWidth = (view.width.takeIf { it > 0 } ?: view.layoutParams?.width?.takeIf { it > 0 } ?: (if (view is AspectRatioImageView) 320 else 960)).coerceIn(96, 1920)
         val targetHeight = (view.height.takeIf { it > 0 } ?: view.layoutParams?.height?.takeIf { it > 0 } ?: 540).coerceIn(96, 1080)
         val cacheKey = "$url@$targetWidth:$targetHeight"
         val cached = cache.get(cacheKey)
@@ -35,14 +43,15 @@ object ImageLoader {
             view.setImageBitmap(cached)
             return
         }
-        view.setImageResource(R.drawable.image_placeholder)
+        if (!retain) view.setImageResource(R.drawable.image_placeholder)
         val target = WeakReference(view)
-        pool.execute {
+        val executor = if (banner) featured else pool
+        executor.execute {
             if (target.get()?.tag != url) return@execute
             val bitmap = runCatching {
                 val conn = URL(url).openConnection() as HttpURLConnection
-                conn.connectTimeout = 10000
-                conn.readTimeout = 15000
+                conn.connectTimeout = if (banner) 4500 else 10000
+                conn.readTimeout = if (banner) 6500 else 15000
                 conn.setRequestProperty("User-Agent", "IPTVSmartersPlayer")
                 try {
                     val bytes = conn.inputStream.use { input ->
@@ -58,10 +67,13 @@ object ImageLoader {
                 } finally { conn.disconnect() }
             }.getOrNull()
 
-            if (bitmap != null) {
-                cache.put(cacheKey, bitmap)
-                target.get()?.post {
-                    target.get()?.takeIf { it.tag == url }?.setImageBitmap(bitmap)
+            if (bitmap != null) cache.put(cacheKey, bitmap)
+            target.get()?.post {
+                val current = target.get()?.takeIf { it.tag == url } ?: return@post
+                when {
+                    bitmap != null -> current.setImageBitmap(bitmap)
+                    !fallback.isNullOrBlank() && fallback != url -> load(fallback, current)
+                    else -> current.setImageResource(R.drawable.image_placeholder)
                 }
             }
         }

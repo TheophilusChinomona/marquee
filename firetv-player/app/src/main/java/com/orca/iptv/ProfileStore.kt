@@ -88,6 +88,7 @@ object ProfileStore {
         if (activeId(context) == id) {
             prefs(context).edit().putString(KEY_ACTIVE, list.first().id).apply()
         }
+        LiveChoices.clear(context, id)
         FavoriteStore.clear(context, id)
         HistoryStore.clear(context, id)
         WatchLedger(context).use { it.clearProfile(id) }

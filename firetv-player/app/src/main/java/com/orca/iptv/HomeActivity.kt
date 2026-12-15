@@ -225,16 +225,39 @@ class HomeActivity : AppCompatActivity() {
         }
         addRail("Continue Watching", null, continueCards, MarqueeCardKind.LANDSCAPE)
 
-        val liveSection = Catalog.liveSections.maxByOrNull { it.items.size }
-        val liveCards = liveSection?.items.orEmpty().take(14).map {
-            MarqueeCardItem(
-                item = it,
-                mode = MODE_LIVE,
-                badge = "LIVE",
-                meta = "Live TV"
-            )
+        val pins = LiveChoices.preferred(this, Catalog.liveSections)
+        val savedChannels = favorites.filter { it.mode == MODE_LIVE && isChannel(it.name) }.map { it.toItem() }
+        val liveHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(liveHost)
+        val nba = pins.firstOrNull(LiveChoices::nba)
+        fun liveRail(fresh: List<Catalog.Item>?) {
+            val now = System.currentTimeMillis()
+            val preferred = pins.flatMap { section ->
+                if (!LiveChoices.nba(section)) section.items
+                else {
+                    val rows = fresh ?: section.items
+                    LiveChoices.games(rows, now) + rows.filter { it.name.contains("NBA TV", true) }
+                }
+            }
+            val saved = savedChannels.mapNotNull { saved ->
+                if (fresh != null && LiveChoices.eventSlot(saved.name)) fresh.find { it.id == saved.id } else saved
+            }
+            val personal = (saved + preferred).filter { LiveChoices.visible(it, now) }.distinctBy { it.id }
+            val rows = personal.ifEmpty { Catalog.liveSections.maxByOrNull { it.items.size }?.items.orEmpty()
+                .filter { LiveChoices.visible(it, now) } }
+            val liveCards = rows.take(14).map {
+                val game = LiveChoices.game(it.name, now)
+                MarqueeCardItem(it, MODE_LIVE, badge = if (game == null) "LIVE" else "NBA",
+                    meta = game?.label(now) ?: "Live TV")
+            }
+            liveHost.removeAllViews()
+            addRail(if (personal.isEmpty()) "Live Now" else "My channels", null, liveCards, MarqueeCardKind.LIVE, liveHost)
         }
-        addRail("Live Now", "On now", liveCards, MarqueeCardKind.LIVE)
+        liveRail(null)
+        if (nba != null) scope.launch {
+            val rows = withContext(Dispatchers.IO) { runCatching { client.sportsChannels(nba.id) }.getOrNull() }
+            if (rows != null && liveHost.parent === content && !liveHost.hasFocus()) liveRail(rows)
+        }
 
         val forYou = Recommendations.forYou(this, profileId)
         recommendationHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

@@ -86,7 +86,10 @@ object Catalog {
         if (homeLoaded) return
         synchronized(lock) {
             if (homeLoaded) return
-            val live = load(context, "live_catalog.json")
+            val live = load(context, "live_catalog.json").mapNotNull { section ->
+                val channels = section.items.filter { isChannel(it.name) }
+                if (channels.isEmpty()) null else section.copy(items = channels)
+            }
             val vod = load(context, "vod_home.json")
             val series = load(context, "series_home.json")
             liveSections = live

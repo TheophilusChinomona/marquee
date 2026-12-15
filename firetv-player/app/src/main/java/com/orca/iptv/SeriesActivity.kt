@@ -361,7 +361,7 @@ class SeriesActivity : AppCompatActivity() {
             year.takeIf { it.length == 4 },
             seasons,
             data.genre.takeIf { it.isNotBlank() },
-            data.rating.takeIf { it.isNotBlank() && it != "0" }?.let { "★ $it" }
+            ratingText(data.rating)?.let { "★ $it" }
         )
         metaView.text = meta.joinToString("  •  ")
         plotView.text = data.plot
@@ -468,7 +468,7 @@ class SeriesActivity : AppCompatActivity() {
             episodePlot.text = ""
             return
         }
-        episodeTitle.text = "${episode.number}. ${cleanTitle(episode)}"
+        episodeTitle.text = episodeCaption(episode.season, episode.number, cleanTitle(episode))
         episodeMeta.text = episodeMeta(episode)
         episodePlot.text = episode.plot
         episodePlot.visibility = if (episode.plot.isBlank()) View.GONE else View.VISIBLE
@@ -708,7 +708,7 @@ class SeriesActivity : AppCompatActivity() {
         val parts = ArrayList<String>(2)
         durationText(episode)?.let(parts::add)
         val rating = episode.rating.ifBlank { details?.rating.orEmpty() }
-        if (rating.isNotBlank() && rating != "0") parts.add("★ $rating")
+        ratingText(rating)?.let { parts.add("★ $it") }
         return parts.joinToString("  •  ")
     }
 
@@ -872,7 +872,8 @@ class SeriesActivity : AppCompatActivity() {
 
         fun bind(episode: XtreamClient.EpisodeDetails, poster: String) {
             numberBadge.text = "E${episode.number}"
-            titleText.text = cleanTitle(episode)
+            titleText.text = episodeName(episode.season, episode.number, cleanTitle(episode))
+            titleText.visibility = if (titleText.text.isBlank()) View.GONE else View.VISIBLE
             metaText.text = durationText(episode).orEmpty()
             ImageLoader.load(episode.image.ifBlank { poster }, image)
 

@@ -51,12 +51,14 @@ class ProfilesActivity : AppCompatActivity() {
         fun field(hint: String, value: String, uri: Boolean): EditText =
             EditText(this).apply {
                 this.hint = hint
+                // setSingleLine replaces the transformation method on Fire OS.
+                // Apply the password input type afterwards so the stored key stays masked.
+                setSingleLine(true)
                 inputType = if (uri) {
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
                 } else {
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 }
-                setSingleLine(true)
                 setPadding(dp(16), dp(12), dp(16), dp(12))
                 background = ContextCompat.getDrawable(this@ProfilesActivity, R.drawable.input_bg)
                 setTextColor(MarqueeUi.INK)
@@ -85,10 +87,8 @@ class ProfilesActivity : AppCompatActivity() {
         val dialog = AlertDialog.Builder(this)
             .setTitle("Stream server")
             .setMessage(
-                "Where the resolver runs. Leave the address blank to use only the " +
-                    "public fallback. Key: a Cloudflare Access service token as " +
-                    "clientId:clientSecret, or a bearer token. Only needed when the " +
-                    "host is not open on your LAN."
+                "Enter a server URL and optional bearer key. For Cloudflare use HTTPS and " +
+                    "clientId:clientSecret or clientId:clientSecret:bearer. Clear both to disconnect."
             )
             .setView(column)
             .setNegativeButton("Cancel", null)

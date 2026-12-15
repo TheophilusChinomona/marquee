@@ -21,9 +21,7 @@ class RecommendationClient(private val context: Context) {
         try {
             c.requestMethod = method; c.connectTimeout = 4000; c.readTimeout = 15000
             c.setRequestProperty("Accept", "application/json")
-            val key = Prefs.resolverKey(context)
-            if (key.contains(':')) { val parts = key.split(':', limit = 2); c.setRequestProperty("CF-Access-Client-Id", parts[0]); c.setRequestProperty("CF-Access-Client-Secret", parts[1]) }
-            else if (key.isNotBlank()) c.setRequestProperty("Authorization", "Bearer $key")
+            applyResolverAuth(c, Prefs.resolverKey(context))
             if (body != null) { c.doOutput = true; c.setRequestProperty("Content-Type", "application/json"); c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) } }
             val code = c.responseCode
             val input = if (code in 200..299) c.inputStream else c.errorStream

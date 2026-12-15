@@ -238,7 +238,7 @@ class ResolverClient(private val base: String, private val key: String = "") {
             conn.connectTimeout = 4_000
             conn.readTimeout = readTimeoutMs
             conn.setRequestProperty("Accept", "application/json")
-            applyCredential(conn)
+            applyResolverAuth(conn, key)
             val code = conn.responseCode
             if (code !in 200..299) {
                 Log.w(TAG, "resolver $path -> HTTP $code")
@@ -254,23 +254,6 @@ class ResolverClient(private val base: String, private val key: String = "") {
             null
         } finally {
             runCatching { conn.disconnect() }
-        }
-    }
-
-    /**
-     * `clientId:clientSecret` is a Cloudflare Access service token, which the edge
-     * checks before the request ever reaches the house. Anything else is sent as a
-     * bearer token for the resolver's own RESOLVER_TOKEN.
-     */
-    private fun applyCredential(conn: HttpURLConnection) {
-        val value = key.trim()
-        if (value.isEmpty()) return
-        if (value.contains(':')) {
-            val parts = value.split(':', limit = 2)
-            conn.setRequestProperty("CF-Access-Client-Id", parts[0].trim())
-            conn.setRequestProperty("CF-Access-Client-Secret", parts.getOrElse(1) { "" }.trim())
-        } else {
-            conn.setRequestProperty("Authorization", "Bearer $value")
         }
     }
 

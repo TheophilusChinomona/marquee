@@ -141,6 +141,7 @@ class PlayerActivity : AppCompatActivity() {
 
         val view = findViewById<PlayerView>(R.id.player_view)
         val builder = ExoPlayer.Builder(this)
+        resolverMediaFactory(this, url)?.let { builder.setMediaSourceFactory(it) }
         if (!isLive && itemMode == MODE_SERIES) {
             // Start quickly, then read ahead while playing. Respect low-memory Fire TV heaps.
             val budget = (Runtime.getRuntime().maxMemory() / 5)

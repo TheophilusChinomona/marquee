@@ -9,6 +9,7 @@ import android.graphics.drawable.StateListDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.TextView
 
 /**
@@ -17,6 +18,10 @@ import android.widget.TextView
  * accent. Artwork does the talking; chrome stays out of the way.
  */
 object MarqueeUi {
+    fun wordmark(context: Context) = ImageView(context).apply {
+        setImageResource(R.drawable.marquee_wordmark)
+        contentDescription = context.getString(R.string.app_name)
+    }
 
     const val GROUND = 0xFF000000.toInt()
     const val BOOTH = 0xFF0A0A0A.toInt()

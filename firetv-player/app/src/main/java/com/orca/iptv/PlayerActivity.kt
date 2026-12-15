@@ -212,8 +212,8 @@ class PlayerActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(48), dp(32), dp(48), 0)
         }
-        top.addView(MarqueeUi.text(this, "MARQUEE", 24f, MarqueeUi.BULB, MarqueeUi.display()),
-            LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(MarqueeUi.wordmark(this))
+        top.addView(android.widget.Space(this), LinearLayout.LayoutParams(0, 1, 1f))
         stateLabel = MarqueeUi.text(this, "", 18f, MarqueeUi.INK, MarqueeUi.medium())
         top.addView(stateLabel)
         if (isLive) top.addView(MarqueeUi.badge(this, "LIVE", live = true),

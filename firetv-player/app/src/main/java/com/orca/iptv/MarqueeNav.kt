@@ -35,7 +35,7 @@ class MarqueeNav(
         clipToPadding = false
         setPadding(dp(48), dp(20), dp(48), 0)
 
-        addView(wordmark())
+        addView(MarqueeUi.wordmark(context))
         addView(tabs(), LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(24)
         })
@@ -53,11 +53,6 @@ class MarqueeNav(
         profileAvatar.text = profile.name.take(1).uppercase()
         profileAvatar.background = MarqueeUi.fill(context, avatarColor(profile.name), 7)
     }
-
-    private fun wordmark(): TextView =
-        MarqueeUi.text(context, "MARQUEE", 26f, MarqueeUi.BULB, MarqueeUi.display()).apply {
-            letterSpacing = -0.01f
-        }
 
     private fun tabs(): LinearLayout = LinearLayout(context).apply {
         orientation = HORIZONTAL

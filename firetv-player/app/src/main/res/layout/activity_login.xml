@@ -15,16 +15,11 @@
         android:orientation="vertical"
         android:padding="32dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-condensed"
-            android:letterSpacing="-0.02"
-            android:text="@string/login_title"
-            android:textAllCaps="true"
-            android:textColor="@color/accent"
-            android:textSize="44sp"
-            android:textStyle="bold" />
+        <ImageView
+            android:layout_width="242dp"
+            android:layout_height="52dp"
+            android:contentDescription="@string/app_name"
+            android:src="@drawable/marquee_wordmark" />
 
         <TextView
             android:layout_width="wrap_content"

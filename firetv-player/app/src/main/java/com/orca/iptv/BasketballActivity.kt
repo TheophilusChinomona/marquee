@@ -286,7 +286,7 @@ class BasketballActivity : AppCompatActivity() {
             setPadding(dp(22), dp(16), dp(22), dp(14))
             background = MarqueeUi.focusSelector(context, MarqueeUi.VELVET, MarqueeUi.VELVET2, 10, 2, MarqueeUi.INK, strokeOnNormal = false)
             alpha = if (game.playable) 1f else 0.6f
-            setOnFocusChangeListener { v, _ -> MarqueeUi.scaleOnFocus(v, 1.02f) }
+            setOnFocusChangeListener { v, _ -> MarqueeUi.scaleOnFocus(v, 1.0f) }
             setOnClickListener { openGame(game, resume) }
             setOnLongClickListener { showActions(game); true }
             setOnKeyListener { _, keyCode, event ->
@@ -463,6 +463,11 @@ class BasketballActivity : AppCompatActivity() {
         private fun parseDate(date: String): java.util.Date? = runCatching {
             SimpleDateFormat("yyyy-MM-dd", Locale.UK).apply { timeZone = TimeZone.getTimeZone("UTC"); isLenient = false }.parse(date)
         }.getOrNull()
+
+        internal fun shortDate(date: String): String {
+            val parsed = parseDate(date) ?: return date
+            return SimpleDateFormat("d MMM yyyy", Locale.UK).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(parsed)
+        }
 
         internal fun friendlyDate(date: String): String {
             val parsed = parseDate(date) ?: return date

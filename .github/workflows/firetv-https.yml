@@ -42,7 +42,7 @@ jobs:
           PY
       - name: Test and build signed APK
         working-directory: firetv-player
-        run: bash gradlew :app:testReleaseUnitTest :app:assembleRelease -PreleaseVersionCode=27 -PreleaseVersionName=1.15.10-courtside.1 --no-daemon
+        run: bash gradlew :app:testReleaseUnitTest :app:assembleRelease -PreleaseVersionCode=27 -PreleaseVersionName=1.15.10-courtside.2 --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: marquee-https

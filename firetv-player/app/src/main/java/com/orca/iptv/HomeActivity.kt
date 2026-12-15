@@ -465,7 +465,10 @@ class HomeActivity : AppCompatActivity() {
         header.addView(MarqueeUi.text(this, "Spoiler-free", 16f, MarqueeUi.SAND, MarqueeUi.body()),
             LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(16) })
         header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        header.addView(chip("See all") { startActivity(BasketballActivity.intent(this)) },
+        val seeAll = chip("See all") { startActivity(BasketballActivity.intent(this)) }.apply {
+            id = View.generateViewId()
+        }
+        header.addView(seeAll,
             LinearLayout.LayoutParams(-2, dp(34)))
         host.addView(header, LinearLayout.LayoutParams(-1, -2))
 
@@ -479,9 +482,13 @@ class HomeActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
                 isFocusable = true
+                id = View.generateViewId()
+                nextFocusUpId = seeAll.id
                 setPadding(dp(14), dp(10), dp(14), dp(10))
-                background = MarqueeUi.focusSelector(context, 0xFF141414.toInt(), MarqueeUi.INK, 6)
-                setOnFocusChangeListener { v, _ -> MarqueeUi.scaleOnFocus(v, 1.04f) }
+                background = MarqueeUi.focusSelector(context, MarqueeUi.VELVET, MarqueeUi.VELVET2, 8, 2, MarqueeUi.INK, strokeOnNormal = false)
+                setOnFocusChangeListener { v, focused ->
+                    if (focused) seeAll.nextFocusDownId = v.id
+                    MarqueeUi.scaleOnFocus(v, 1.025f) }
                 setOnClickListener { BasketballActivity.play(this@HomeActivity, game) }
                 setOnLongClickListener {
                     val saved = runCatching { BasketballStore.favorite(this@HomeActivity, game) }.getOrNull()
@@ -490,15 +497,13 @@ class HomeActivity : AppCompatActivity() {
                     true
                 }
             }
-            val colors = MarqueeUi.textColors(MarqueeUi.INK, MarqueeUi.GROUND)
-            val sub = listOf(game.league, game.date).filter { it.isNotBlank() }.joinToString("  ·  ")
+            val sub = listOf(game.league, BasketballActivity.shortDate(game.date)).filter { it.isNotBlank() }.joinToString("  ·  ")
             val tag = MarqueeUi.text(this, sub, 13f, MarqueeUi.SAND, MarqueeUi.medium()).apply {
-                maxLines = 1; setTextColor(colors)
+                maxLines = 1
             }
             val title = MarqueeUi.text(this, spoilerFree(game.matchup), 17f, MarqueeUi.INK, MarqueeUi.medium()).apply {
                 maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setTextColor(colors)
             }
             card.addView(tag)
             card.addView(title, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })

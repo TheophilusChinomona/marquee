@@ -75,6 +75,17 @@ pub fn resolve_runtime_path(resource_dir: Option<&Path>) -> PathBuf {
     }
 }
 
+// Before mpv 0.38 the loadfile options directly followed the mode.
+// Newer engines insert a playlist index before the options.
+fn legacy_loadfile(version: &str) -> bool {
+    version
+        .trim_start_matches("mpv ")
+        .strip_prefix("0.")
+        .and_then(|v| v.split('.').next())
+        .and_then(|v| v.parse::<u32>().ok())
+        .is_some_and(|minor| minor < 38)
+}
+
 impl NativePlayer {
     pub fn open(path: &Path, window_id: u64) -> Result<Self, AppError> {
         // SAFETY: only explicit app runtime paths are accepted, never provider data.
@@ -187,13 +198,16 @@ impl NativePlayer {
         self.drain_events();
         self.file_loaded.store(false, Ordering::SeqCst);
         if start_ms > 0 {
-            self.command(&[
-                "loadfile",
-                source,
-                "replace",
-                "-1",
-                &format!("start={:.3}", start_ms as f64 / 1000.0),
-            ])
+            let start = format!("start={:.3}", start_ms as f64 / 1000.0);
+            if self
+                .property("mpv-version")
+                .as_deref()
+                .is_some_and(legacy_loadfile)
+            {
+                self.command(&["loadfile", source, "replace", &start])
+            } else {
+                self.command(&["loadfile", source, "replace", "-1", &start])
+            }
         } else {
             self.command(&["loadfile", source, "replace"])
         }
@@ -265,6 +279,14 @@ mod tests {
         assert_eq!(error.code, "player");
         assert!(error.message.contains("runtime"));
         assert!(!error.message.contains("Z:/"));
+    }
+
+    #[test]
+    fn resume_layout_matches_bundled_engines() {
+        assert!(legacy_loadfile("mpv 0.37.0"));
+        assert!(!legacy_loadfile("mpv 0.38.0"));
+        assert!(!legacy_loadfile("mpv 0.42.0"));
+        assert!(!legacy_loadfile("mpv 1.0.0"));
     }
 
     #[test]

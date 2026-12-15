@@ -5,6 +5,7 @@ import './replays.css';
 
 interface Props {
   api: DesktopApi;
+  refreshStamp?: number;
   profile: string;
   onPlay: (item: MediaItem, resume: boolean) => void;
   onExpand?: () => void;
@@ -21,7 +22,7 @@ export default function Replays(props: Props) {
   return <ReplayList key={props.profile} {...props} />;
 }
 
-function ReplayList({api, profile, onPlay, onExpand}: Props) {
+function ReplayList({api, profile, onPlay, onExpand, refreshStamp}: Props) {
   const key = 'marquee.teams.' + profile;
   const [saved, setSaved] = useState<string[]>(() => {
     try {
@@ -42,7 +43,7 @@ function ReplayList({api, profile, onPlay, onExpand}: Props) {
       if (alive) { setGames(rows); setStatus('ready'); }
     }, () => { if (alive) setStatus('error'); });
     return () => { alive = false; };
-  }, [api, reload]);
+  }, [api, reload, refreshStamp]);
 
   function follow(team: string) {
     const next = saved.includes(team) ? saved.filter(t => t !== team) : [...saved, team];

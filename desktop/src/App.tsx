@@ -507,7 +507,7 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
             onNotify={notify}
           />
         ) : page === 'Replays' ? (
-          <Replays api={api} profile={state.activeProfileId || ''} onPlay={(item, resume) => handleStartPlayback(item.ref, undefined, resume)} />
+          <Replays refreshStamp={refreshStamp} api={api} profile={state.activeProfileId || ''} onPlay={(item, resume) => handleStartPlayback(item.ref, undefined, resume)} />
         ) : page === 'Live TV' ? (
           <LiveGuide
             scope={JSON.stringify([state.activeProfileId, state.activeProviderId, page])}

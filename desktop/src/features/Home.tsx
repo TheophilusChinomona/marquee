@@ -98,7 +98,7 @@ export default function Home({
   }
 
   const hasItems = Boolean(data && (data.hero.length > 0 || data.sections.length > 0));
-  const replays = online?.connected && <Replays api={api} profile={profileId || ''} onPlay={onPlay} onExpand={() => onNavigate('Replays')} />;
+  const replays = online?.connected && <Replays refreshStamp={refreshStamp} api={api} profile={profileId || ''} onPlay={onPlay} onExpand={() => onNavigate('Replays')} />;
   if (!hasItems && online?.baseUrl) {
     return <>{replays}<section className="section-pad"><EmptyState
       title={online.connected ? 'Find something to watch online' : 'Reconnect your online library'}

@@ -6,6 +6,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.io.IOException
 
 class ResolverAuthTest {
+    @Test fun retryOnlyTransientFailures() {
+        for (code in listOf(408, 502, 503, 504, 524)) assertTrue(retryRelay(code))
+        for (code in listOf(200, 206, 401, 403, 404, 416, 429)) assertFalse(retryRelay(code))
+    }
+
     @Test fun dualAuth() {
         val api = resolverHeaders("id:secret:token", true)
         assertEquals("id", api["CF-Access-Client-Id"])

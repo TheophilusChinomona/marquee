@@ -17,6 +17,7 @@ import androidx.core.widget.NestedScrollView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -61,6 +62,7 @@ class DetailActivity : AppCompatActivity() {
         client = XtreamClient(creds.server, creds.user, creds.pass)
         buildUi()
         load()
+        if (Online.isResolver(itemId) && Prefs.onlineEnabled(this)) prepareMovie()
     }
 
     private fun buildUi() {
@@ -246,7 +248,7 @@ class DetailActivity : AppCompatActivity() {
                     else client.movieDetails(itemId)
                 }
             }
-            progress.visibility = View.GONE
+            if (playButton.isEnabled) progress.visibility = View.GONE
             result.onSuccess { data ->
                 details = data
                 bind(data)
@@ -296,14 +298,30 @@ class DetailActivity : AppCompatActivity() {
         )
     }
 
-    /** An online film resolves its stream at play time; the link is short-lived. */
+    // Share a single in-flight resolve with Play. Never persist signed URLs.
+    private var prepared: kotlinx.coroutines.Deferred<Online.Playback?>? = null
+    private var preparedAt = 0L
+
+    private fun prepareMovie(): kotlinx.coroutines.Deferred<Online.Playback?> {
+        val now = android.os.SystemClock.elapsedRealtime()
+        prepared?.let { if (it.isActive || now - preparedAt < 120_000L) return it }
+        preparedAt = now
+        return scope.async(Dispatchers.IO) {
+            runCatching { Online.resolve(this@DetailActivity, itemId) }.getOrNull()
+        }.also { prepared = it }
+    }
+
     private fun playOnline(position: Long) {
         progress.visibility = View.VISIBLE
         playButton.isEnabled = false
         scope.launch {
-            val playback = withContext(Dispatchers.IO) {
-                runCatching { Online.resolve(this@DetailActivity, itemId) }.getOrNull()
-            }
+            val first = prepareMovie().await()
+            prepared = null
+            val playback = first ?: if (Online.isResolver(itemId)) {
+                val retry = prepareMovie().await()
+                prepared = null
+                retry
+            } else null
             progress.visibility = View.GONE
             playButton.isEnabled = true
             if (isFinishing) return@launch

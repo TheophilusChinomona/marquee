@@ -51,3 +51,33 @@ test('invalidated ranking stays refreshing during cooldown so foreground polling
   service.lastAttempt.set(p.profileId,Date.now());
   const page=service.page(p.profileId);assert.equal(page.state,'refreshing');assert(page.retryAfterS>=15);
 });
+test('pages scan past titles watched since ranking generation and advance the cursor',t=>{
+  const {store,service,p}=setup(t,{enabled:true});
+  const items=Array.from({length:30},(_,i)=>({kind:'tv',tmdbId:i+2,title:`Title ${i}`,year:2020}));
+  store.saveRanking(p.profileId,0,items);
+  const seen=store.seen.bind(store);
+  store.seen=(profileId,kind,id,title,year)=>id<7||seen(profileId,kind,id,title,year);
+
+  const first=service.page(p.profileId);
+  assert.equal(first.items.length,20);
+  assert.equal(first.items[0].tmdbId,7);
+  assert(first.nextCursor);
+  const second=service.page(p.profileId,first.nextCursor);
+  assert.equal(second.items.length,5);
+  assert.equal(second.items[0].tmdbId,27);
+  assert.equal(second.nextCursor,null);
+});
+test('watched titles are removed before the first-page diversity pass',async t=>{
+  const metadata={enabled:true,identify:async s=>({...s,tmdbId:1,genres:[18],keywords:[]}),
+    related:async()=>Array.from({length:28},(_,i)=>({kind:'tv',tmdbId:i+2,title:`Title ${i}`,year:2020,genres:[i<20?28:35],keywords:[]})),
+    details:async s=>s};
+  const {store,service,p}=setup(t,metadata);
+  const seen=store.seen.bind(store);
+  store.seen=(profileId,kind,id,title,year)=>id<14||seen(profileId,kind,id,title,year);
+  await service.refresh(p.profileId);
+  const first=store.ranking(p.profileId).items.slice(0,20);
+  assert.equal(first.length,16);
+  assert(first.every(c=>c.tmdbId>=14));
+  assert.equal(first.filter(c=>c.genres[0]===28).length,8);
+  assert.equal(first.filter(c=>c.genres[0]===35).length,8);
+});

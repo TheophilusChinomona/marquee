@@ -695,6 +695,8 @@ class SeriesActivity : AppCompatActivity() {
                     .put("url", if (online) "" else client.seriesUrl(item.id, item.ext))
                     .put("fx", Online.episodeSpec(seriesId, item.season, item.number))
                     .put("title", cleanTitle(item))
+                    .put("duration", durationText(item).orEmpty())
+                    .put("image", if (flat.size <= 300) item.image else "")
                     .put("season", item.season)
                     .put("number", item.number)
             )

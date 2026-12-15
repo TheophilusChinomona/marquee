@@ -16,14 +16,17 @@ GET /search?q=apartment%2023
 GET /show?id=/tYOM5N
 GET /resolve?id=/tYOM5N&season=2&episode=3      -> { url, container, streamUrl, ... }
 GET /stream?t=<signed>                          -> relays the video bytes
+GET /stream.m3u8?t=<signed>                     -> relays an HLS playlist
 ```
 
 `/resolve` returns a **direct, signed video URL** — usually an MP4 on a CDN, which
 ExoPlayer plays and seeks natively. Nothing is transcoded, nothing is stored.
 
-It also returns **`streamUrl`**, a same-origin `/stream` link that relays the video
-through this resolver. Minted CDN links only answer the IP that minted them (see
-below), so a viewer on a different network should play `streamUrl` instead of `url`.
+Fire TV prefers **`streamUrl`** when available, which uses the resolver's bandwidth.
+The `/stream.m3u8` suffix lets Media3 identify HLS. The relay rewrites same-origin
+playlist, segment and key references. Other CDN origins remain direct and must be
+reachable by the viewer. Playlists are limited to 2 MiB. With older resolvers
+that return extensionless HLS links, Fire TV falls back to the direct URL.
 The token is an HMAC over the upstream URL, so `/stream` is not an open proxy: it can
 only relay links this resolver itself resolved. Set `RESOLVER_STREAM_SECRET` to keep
 tokens valid across restarts (it defaults to `RESOLVER_TOKEN`, else a random secret).

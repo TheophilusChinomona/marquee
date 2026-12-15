@@ -5,6 +5,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.InputMethodManager
+import android.widget.HorizontalScrollView
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -17,6 +18,7 @@ import androidx.core.content.ContextCompat
 class ProfilesActivity : AppCompatActivity() {
 
     private lateinit var row: LinearLayout
+    private lateinit var profileScroller: HorizontalScrollView
     private lateinit var onlineButton: TextView
     private lateinit var serverButton: TextView
     private lateinit var hintView: TextView
@@ -116,41 +118,53 @@ class ProfilesActivity : AppCompatActivity() {
     private fun buildUi() {
         val root = FrameLayout(this).apply { setBackgroundColor(MarqueeUi.GROUND) }
 
-        val title = MarqueeUi.text(this, "Who's watching?", 64f, MarqueeUi.INK, MarqueeUi.display())
+        val title = MarqueeUi.text(this, "Who's watching?", 42f, MarqueeUi.INK, MarqueeUi.display())
         root.addView(title, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        ).apply { topMargin = dp(76) })
+        ).apply { topMargin = dp(32) })
 
         val subtitle = MarqueeUi.text(
             this,
-            "Profiles share the provider login and keep their own My List, history and recommendations.",
-            18f,
+            "Choose a profile to continue. Hold OK on a profile to remove it.",
+            20f,
             MarqueeUi.SAND,
             MarqueeUi.body()
         ).apply { gravity = Gravity.CENTER }
         root.addView(subtitle, FrameLayout.LayoutParams(
-            dp(760),
+            dp(820),
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        ).apply { topMargin = dp(164) })
+        ).apply { topMargin = dp(90) })
 
         row = LinearLayout(this).apply {
+            setPadding(dp(8), dp(10), dp(8), dp(10))
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             clipChildren = false
             clipToPadding = false
         }
-        root.addView(row, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
+        profileScroller = HorizontalScrollView(this).apply {
+            isFocusable = false
+            isFillViewport = true
+            isHorizontalScrollBarEnabled = false
+            clipChildren = false
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(row, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        root.addView(profileScroller, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.CENTER
-        ).apply { topMargin = dp(24) })
-
-        val add = MarqueeUi.button(this, "+  Add profile").apply {
-            setOnClickListener { addProfile() }
-        }
+        ).apply {
+            leftMargin = dp(42)
+            rightMargin = dp(42)
+        })
 
         // The online fallback is the one global switch in the app; it lives here
         // because this screen is what the profile chip in the top bar opens.
@@ -159,6 +173,7 @@ class ProfilesActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
         }
         onlineButton = MarqueeUi.button(this, onlineLabel()).apply {
+            id = View.generateViewId()
             setOnClickListener {
                 val enabled = !Prefs.onlineEnabled(this@ProfilesActivity)
                 Prefs.setOnlineEnabled(this@ProfilesActivity, enabled)
@@ -174,17 +189,16 @@ class ProfilesActivity : AppCompatActivity() {
         // The resolver's address is the one thing that cannot be discovered at
         // runtime: it is wherever the viewer runs /resolver.
         serverButton = MarqueeUi.button(this, serverLabel()).apply {
+            id = View.generateViewId()
+            maxWidth = dp(420)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             setOnClickListener { editServer() }
         }
         footer.addView(serverButton, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             dp(44)
         ).apply { marginEnd = dp(12) })
-        footer.addView(add, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            dp(44)
-        ))
-
         val footerColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -208,7 +222,7 @@ class ProfilesActivity : AppCompatActivity() {
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        ).apply { bottomMargin = dp(56) })
+        ).apply { bottomMargin = dp(28) })
 
         setContentView(root)
         render()
@@ -217,24 +231,35 @@ class ProfilesActivity : AppCompatActivity() {
     private fun render() {
         row.removeAllViews()
         val profiles = ProfileStore.all(this)
+        val activeProfileIndex = profiles.indexOfFirst { it.id == activeId }.coerceAtLeast(0)
         profiles.forEach { profile ->
             row.addView(
                 profileCard(profile),
-                LinearLayout.LayoutParams(dp(156), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = dp(12)
-                    marginEnd = dp(12)
+                LinearLayout.LayoutParams(dp(184), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = dp(16)
+                    marginEnd = dp(16)
                 }
             )
         }
         row.addView(
             addCard(),
-            LinearLayout.LayoutParams(dp(132), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(12)
+            LinearLayout.LayoutParams(dp(164), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(16)
+                marginEnd = dp(16)
             }
         )
+        for (index in 0 until row.childCount) {
+            row.getChildAt(index).nextFocusDownId = onlineButton.id
+        }
+        row.getChildAt(activeProfileIndex)?.let { activeCard ->
+            onlineButton.nextFocusUpId = activeCard.id
+            serverButton.nextFocusUpId = activeCard.id
+        }
         row.post {
             val index = profiles.indexOfFirst { it.id == activeId }
-            if (index >= 0) row.getChildAt(index)?.requestFocus()
+            if (index >= 0) {
+                row.getChildAt(index)?.requestFocus()
+            }
         }
     }
 
@@ -246,6 +271,23 @@ class ProfilesActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_HORIZONTAL
             isFocusable = true
             isFocusableInTouchMode = true
+            id = View.generateViewId()
+            isSelected = active
+            contentDescription = if (active) {
+                "${profile.name}, currently watching. Select to continue. Hold OK to remove."
+            } else {
+                "${profile.name}. Select to switch profile. Hold OK to remove."
+            }
+            background = MarqueeUi.focusSelector(
+                this@ProfilesActivity,
+                MarqueeUi.BOOTH,
+                MarqueeUi.VELVET,
+                16,
+                2,
+                MarqueeUi.INK,
+                strokeOnNormal = false
+            )
+            setPadding(dp(10), dp(14), dp(10), dp(12))
             setOnClickListener {
                 ProfileStore.setActive(this@ProfilesActivity, profile.id)
                 finish()
@@ -265,10 +307,10 @@ class ProfilesActivity : AppCompatActivity() {
             setTypeface(MarqueeUi.display())
             background = MarqueeUi.fill(this@ProfilesActivity, color, 22)
         }
-        avatarFrame.addView(avatar, FrameLayout.LayoutParams(dp(120), dp(120)))
+        avatarFrame.addView(avatar, FrameLayout.LayoutParams(dp(120), dp(120), Gravity.CENTER))
 
         val ring = View(this).apply {
-            background = MarqueeUi.fill(this@ProfilesActivity, 0x00000000, 26, 3, MarqueeUi.BULB)
+            background = MarqueeUi.fill(this@ProfilesActivity, 0x00000000, 26, 3, MarqueeUi.INK)
             visibility = View.INVISIBLE
             isFocusable = false
         }
@@ -277,13 +319,15 @@ class ProfilesActivity : AppCompatActivity() {
 
         val name = MarqueeUi.text(this, profile.name, 20f, MarqueeUi.INK, MarqueeUi.medium())
         name.gravity = Gravity.CENTER
+        name.maxLines = 2
+        name.ellipsize = android.text.TextUtils.TruncateAt.END
         card.addView(name, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(14) })
 
         if (active) {
-            val now = MarqueeUi.text(this, "● Watching now", 14f, MarqueeUi.BULB, MarqueeUi.body()).apply {
+            val now = MarqueeUi.text(this, "● WATCHING NOW", 13f, MarqueeUi.BULB, MarqueeUi.medium()).apply {
                 // includeFontPadding = false in MarqueeUi.text clips the descender of "g".
                 includeFontPadding = true
                 gravity = Gravity.CENTER
@@ -295,9 +339,15 @@ class ProfilesActivity : AppCompatActivity() {
         }
 
         card.setOnFocusChangeListener { v, hasFocus ->
-            MarqueeUi.scaleOnFocus(v, 1.07f)
+            MarqueeUi.scaleOnFocus(v, 1.04f)
             ring.visibility = if (hasFocus) View.VISIBLE else View.INVISIBLE
-            name.setTextColor(if (hasFocus) MarqueeUi.BULB else MarqueeUi.INK)
+            v.isActivated = hasFocus
+            name.setTextColor(if (hasFocus || active) MarqueeUi.INK else MarqueeUi.SAND)
+            if (hasFocus) {
+                val rect = android.graphics.Rect()
+                v.getDrawingRect(rect)
+                v.requestRectangleOnScreen(rect, true)
+            }
         }
         return card
     }
@@ -308,6 +358,18 @@ class ProfilesActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_HORIZONTAL
             isFocusable = true
             isFocusableInTouchMode = true
+            id = View.generateViewId()
+            contentDescription = "Add profile"
+            background = MarqueeUi.focusSelector(
+                this@ProfilesActivity,
+                MarqueeUi.BOOTH,
+                MarqueeUi.VELVET,
+                16,
+                2,
+                MarqueeUi.INK,
+                strokeOnNormal = false
+            )
+            setPadding(dp(10), dp(14), dp(10), dp(12))
             setOnClickListener { addProfile() }
         }
         val frame = FrameLayout(this)
@@ -318,7 +380,7 @@ class ProfilesActivity : AppCompatActivity() {
             setTextColor(MarqueeUi.SAND)
             background = MarqueeUi.fill(this@ProfilesActivity, 0x00000000, 22, 2, MarqueeUi.LINE2)
         }
-        frame.addView(plus, FrameLayout.LayoutParams(dp(120), dp(120)))
+        frame.addView(plus, FrameLayout.LayoutParams(dp(120), dp(120), Gravity.CENTER))
         card.addView(frame, LinearLayout.LayoutParams(dp(120), dp(120)))
         val label = MarqueeUi.text(this, "Add profile", 18f, MarqueeUi.SAND, MarqueeUi.body())
         label.gravity = Gravity.CENTER
@@ -326,7 +388,14 @@ class ProfilesActivity : AppCompatActivity() {
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(14) })
-        card.setOnFocusChangeListener { v, _ -> MarqueeUi.scaleOnFocus(v, 1.07f) }
+        card.setOnFocusChangeListener { v, hasFocus ->
+            MarqueeUi.scaleOnFocus(v, 1.04f)
+            if (hasFocus) {
+                val rect = android.graphics.Rect()
+                v.getDrawingRect(rect)
+                v.requestRectangleOnScreen(rect, true)
+            }
+        }
         return card
     }
 

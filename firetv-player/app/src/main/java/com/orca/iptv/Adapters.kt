@@ -1,109 +1,149 @@
 package com.orca.iptv
 
-import android.view.LayoutInflater
+import android.content.Context
+import android.graphics.Color
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 
-class CategoryAdapter(
+internal class CategoryAdapter(
     private val onClick: (XtreamClient.Category) -> Unit
 ) : RecyclerView.Adapter<CategoryAdapter.Holder>() {
+    private var items = emptyList<XtreamClient.Category>()
+    private var selected: String? = null
+    private var showPrefix = true
 
-    private var items: List<XtreamClient.Category> = emptyList()
-    private var chipFilter: String? = null
-
-    fun submit(list: List<XtreamClient.Category>) {
-        items = list
+    fun submit(categories: List<XtreamClient.Category>, active: String?, filtered: Boolean) {
+        items = categories
+        selected = active
+        showPrefix = !filtered
         notifyDataSetChanged()
     }
 
-    /** When a language chip is active the prefix is redundant, so drop it. */
-    fun setChipFilter(chip: String?) {
-        chipFilter = chip
-        notifyDataSetChanged()
-    }
-
+    fun activeIndex() = items.indexOfFirst { it.id == selected }.coerceAtLeast(0)
     override fun getItemCount() = items.size
-
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-        val view = LayoutInflater.from(parent.context)
-            .inflate(R.layout.item_text, parent, false)
-        return Holder(view)
+        val context = parent.context
+        val text = MarqueeUi.text(context, "", 18f, MarqueeUi.INK, MarqueeUi.medium()).apply {
+            layoutParams = RecyclerView.LayoutParams(-1, MarqueeUi.dp(context, 52))
+            gravity = Gravity.CENTER_VERTICAL
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            isFocusable = true
+            setPadding(MarqueeUi.dp(context, 14), 0, MarqueeUi.dp(context, 10), 0)
+            background = MarqueeUi.focusSelector(context, Color.TRANSPARENT, MarqueeUi.INK, 7)
+            setTextColor(MarqueeUi.textColors(MarqueeUi.SAND, MarqueeUi.GROUND, MarqueeUi.INK))
+        }
+        return Holder(text)
     }
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
-        val item = items[position]
-        val label = CategoryNames.parse(item.name)
-        holder.text.text = if (chipFilter == null) label.line else label.shelf
-        holder.itemView.setOnClickListener { onClick(item) }
+        val category = items[position]
+        val label = CategoryNames.parse(category.name)
+        holder.text.apply {
+            isSelected = category.id == selected
+            text = (if (isSelected) "✓   " else "") + if (showPrefix) label.line else label.shelf
+            setOnClickListener { onClick(category) }
+        }
     }
 
-    class Holder(view: View) : RecyclerView.ViewHolder(view) {
-        val text: TextView = view.findViewById(R.id.text)
-    }
+    class Holder(val text: TextView) : RecyclerView.ViewHolder(text)
 }
 
-class StreamAdapter(
-    private val live: Boolean,
-    private val isFavorite: (XtreamClient.Stream) -> Boolean = { false },
-    private val onLongClick: ((XtreamClient.Stream) -> Unit)? = null,
-    private val onClick: (XtreamClient.Stream) -> Unit
+internal class StreamAdapter(
+    private val onFocus: (XtreamClient.Stream, Int) -> Unit,
+    private val onClick: (XtreamClient.Stream) -> Unit,
+    private val onLongClick: (XtreamClient.Stream) -> Unit
 ) : RecyclerView.Adapter<StreamAdapter.Holder>() {
+    private var items = emptyList<XtreamClient.Stream>()
+    private var favorites = emptySet<String>()
+    private var history = emptyMap<String, HistoryEntry>()
 
-    private var items: List<XtreamClient.Stream> = emptyList()
-
-    fun submit(list: List<XtreamClient.Stream>) {
-        items = list
+    fun submit(streams: List<XtreamClient.Stream>) {
+        items = streams
         notifyDataSetChanged()
     }
 
-    override fun getItemCount() = items.size
+    fun refresh(saved: Set<String>, watched: Map<String, HistoryEntry>) {
+        favorites = saved
+        history = watched
+        notifyItemRangeChanged(0, itemCount, "state")
+    }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-        val layout = if (live) R.layout.item_channel else R.layout.item_grid_poster
-        return Holder(LayoutInflater.from(parent.context).inflate(layout, parent, false))
+    override fun getItemCount() = items.size
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(parent.context)
+    override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isEmpty()) onBindViewHolder(holder, position)
+        else holder.updateState(items[position])
     }
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
-        val item = items[position]
-        holder.bind(item, live, isFavorite(item), onClick)
-        holder.itemView.setOnFocusChangeListener { v, hasFocus ->
-            v.animate()
-                .scaleX(if (hasFocus) 1.06f else 1f)
-                .scaleY(if (hasFocus) 1.06f else 1f)
-                .setDuration(if (hasFocus) 160L else 140L)
-                .start()
-            v.translationZ = if (hasFocus) 12f else 0f
+        val stream = items[position]
+        holder.name.text = Catalog.displayName(stream.name)
+        ImageLoader.load(stream.icon, holder.art)
+        holder.updateState(stream)
+        holder.itemView.setOnClickListener { onClick(stream) }
+        holder.itemView.setOnLongClickListener { onLongClick(stream); true }
+        holder.itemView.setOnFocusChangeListener { _, focused ->
+            holder.applyFocus(focused)
+            val index = holder.bindingAdapterPosition
+            if (focused && index != RecyclerView.NO_POSITION) onFocus(stream, index)
         }
-        if (onLongClick != null) {
-            holder.itemView.setOnLongClickListener {
-                val pos = holder.bindingAdapterPosition
-                if (pos == RecyclerView.NO_POSITION) return@setOnLongClickListener false
-                onLongClick.invoke(item)
-                notifyItemChanged(pos)
-                true
-            }
-        }
+        holder.applyFocus(holder.itemView.isFocused)
     }
 
-    class Holder(view: View) : RecyclerView.ViewHolder(view) {
-        val name: TextView = view.findViewById(R.id.name)
-        private val logo: ImageView? = view.findViewById(R.id.logo)
-        private val image: ImageView? = view.findViewById(R.id.image)
+    inner class Holder(context: Context) : RecyclerView.ViewHolder(LinearLayout(context)) {
+        private fun dp(value: Int) = MarqueeUi.dp(itemView.context, value)
+        private val poster = FrameLayout(context)
+        private val ring = MarqueeUi.fill(context, Color.TRANSPARENT, 8, 3, MarqueeUi.INK)
+        val art = AspectRatioImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        private val saved = MarqueeUi.badge(context, "✓", fill = true).apply { setPadding(0, 0, 0, 0) }
+        private val progress = MarqueeUi.progress(context, 0f)
+        val name = MarqueeUi.text(context, "", 15f, MarqueeUi.SAND, MarqueeUi.medium()).apply {
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
 
-        fun bind(
-            item: XtreamClient.Stream,
-            live: Boolean,
-            favorite: Boolean,
-            onClick: (XtreamClient.Stream) -> Unit
-        ) {
-            val title = if (live) item.name else Catalog.displayName(item.name)
-            name.text = if (favorite) "★ $title" else title
-            (logo ?: image)?.let { ImageLoader.load(item.icon, it) }
-            itemView.setOnClickListener { onClick(item) }
+        init {
+            (itemView as LinearLayout).apply {
+                orientation = LinearLayout.VERTICAL
+                isFocusable = true
+                isFocusableInTouchMode = true
+                layoutParams = RecyclerView.LayoutParams(-1, -2)
+                setPadding(dp(5), dp(3), dp(5), dp(7))
+                addView(poster, LinearLayout.LayoutParams(-1, -2))
+                addView(name, LinearLayout.LayoutParams(-1, dp(40)).apply {
+                    topMargin = dp(5)
+                    marginStart = dp(3)
+                })
+            }
+            poster.setPadding(dp(4), dp(4), dp(4), dp(4))
+            art.background = MarqueeUi.fill(context, MarqueeUi.VELVET, 5)
+            art.clipToOutline = true
+            poster.addView(art, FrameLayout.LayoutParams(-1, -2))
+            poster.addView(saved, FrameLayout.LayoutParams(dp(28), dp(25), Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(6)
+                marginEnd = dp(6)
+            })
+            poster.addView(progress, FrameLayout.LayoutParams(-1, dp(7), Gravity.BOTTOM))
+        }
+
+        fun updateState(item: XtreamClient.Stream) {
+            saved.visibility = if (item.id in favorites) View.VISIBLE else View.GONE
+            val fraction = history[item.id]?.progress ?: 0f
+            progress.visibility = if (fraction > 0f) View.VISIBLE else View.GONE
+            progress.progress = (fraction * progress.max).toInt()
+        }
+
+        fun applyFocus(focused: Boolean) {
+            poster.background = if (focused) ring else null
+            name.setTextColor(if (focused) MarqueeUi.INK else MarqueeUi.SAND)
         }
     }
 }
-

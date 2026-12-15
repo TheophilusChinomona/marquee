@@ -4,6 +4,7 @@ const http = require('node:http');
 const { URL } = require('node:url');
 const { Readable } = require('node:stream');
 const crypto = require('node:crypto');
+const { rewriteHlsPlaylist, readHlsPlaylist } = require('./lib/hls');
 const goojara = require('./resolvers/goojara');
 const { shutdown } = require('./lib/browser');
 const { join } = require('node:path');
@@ -177,21 +178,52 @@ function publicBase(req) {
 async function streamUpstream(req, res, target) {
   const headers = { 'User-Agent': STREAM_UA, Referer: target.referer || 'https://web.wootly.ch/' };
   if (req.headers.range) headers.Range = req.headers.range;
+  // Bound connection time without cutting off a healthy movie after 30 seconds.
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), 30_000);
+  res.once('close', () => {
+    clearTimeout(deadline);
+    if (!res.writableFinished) controller.abort();
+  });
   let upstream;
   try {
     upstream = await fetch(target.url, {
       headers,
       redirect: 'follow',
-      signal: AbortSignal.timeout(30_000)
+      signal: controller.signal
     });
   } catch (error) {
     return json(res, 502, { error: 'upstream unavailable' });
   }
   if (!upstream.ok || !upstream.body) {
+    await upstream.body?.cancel().catch(() => {});
     // 403 here means the CDN no longer accepts this box's IP for that link; that is
     // a resolver-side problem the viewer cannot fix, so report it honestly.
     return json(res, 502, { error: `upstream returned ${upstream.status}` });
   }
+  const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
+  const isHls = contentType.includes('mpegurl') || /\.m3u8(?:$|[?#])/i.test(upstream.url || target.url);
+  if (isHls) {
+    let playlist;
+    try {
+      playlist = await readHlsPlaylist(upstream.body);
+    } catch {
+      return json(res, 502, { error: 'upstream playlist unavailable' });
+    }
+    const base = publicBase(req);
+    const rewritten = rewriteHlsPlaylist(playlist, upstream.url || target.url, (url) =>
+      `${base}/stream?t=${encodeURIComponent(streamToken(url, target.referer))}`
+    );
+    const body = Buffer.from(rewritten, 'utf8');
+    res.writeHead(200, {
+      'Content-Type': 'application/vnd.apple.mpegurl',
+      'Content-Length': body.length,
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store'
+    });
+    return res.end(body);
+  }
+  clearTimeout(deadline);
   const passthrough = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'last-modified', 'etag'];
   const out = {
     'Access-Control-Allow-Origin': '*',
@@ -268,7 +300,7 @@ const server = http.createServer(async (req, res) => {
 
     // /stream is authenticated by its own HMAC token and a video request makes many
     // Range fetches, so it bypasses the bearer token and the coarse rate limiter.
-    if (path === '/stream') {
+    if (path === '/stream' || path === '/stream.m3u8') {
       const target = readStreamToken(url.searchParams.get('t'));
       if (!target) return json(res, 400, { error: "missing or invalid 't'" });
       return streamUpstream(req, res, target);
@@ -339,7 +371,8 @@ const server = http.createServer(async (req, res) => {
         ...playback,
         // Absolute, served from the same base the client used. Prefer `streamUrl`
         // when the viewer is not on the resolver's own network.
-        streamUrl: publicBase(req) + '/stream?t=' + streamToken(playback.url, playback.referer)
+        streamUrl: publicBase(req) + (playback.container === 'hls' ? '/stream.m3u8?t=' : '/stream?t=') +
+          streamToken(playback.url, playback.referer)
       };
       if (cached) payload.cached = true;
       return json(res, 200, payload);

@@ -29,7 +29,10 @@ class RecommendationService {
     const candidates=[...all.values()];
     // Enrich bounded high-priority candidates; others still have honest genre/related evidence.
     for(let i=0;i<Math.min(60,candidates.length);i+=2){const enriched=await Promise.all(candidates.slice(i,i+2).map(c=>this.metadata.details(c)));enriched.forEach((c,j)=>candidates[i+j]=c);}
-    const ranked=rank(seeds,candidates).filter(c=>!this.store.seen(profileId,c.kind,c.tmdbId,c.title,c.year));
+    // Remove watched candidates before ranking so they cannot consume slots in
+    // the first-page genre-diversity pass.
+    const eligible=candidates.filter(c=>!this.store.seen(profileId,c.kind,c.tmdbId,c.title,c.year));
+    const ranked=rank(seeds,eligible);
     let searches=0;
     for(const c of ranked){let online=this.store.cached('listing:'+key(c));
       if(online===undefined&&searches<8){searches++;const rows=await this.search(c.title);const matches=rows.filter(r=>r.kind===c.kind&&normalizeTitle(r.name)===normalizeTitle(c.title)&&(!c.year||!r.year||Number(r.year)===c.year));
@@ -47,11 +50,19 @@ class RecommendationService {
     if(cursor){try{const c=JSON.parse(Buffer.from(cursor,'base64url').toString());if(!saved||c.profileId!==profileId||c.epoch!==p.epoch||c.revision!==saved.revision||!Number.isSafeInteger(c.offset)||c.offset<0||c.offset>240)throw Error();offset=c.offset;}catch{throw new ApiError(409,'stale recommendation cursor');}}
     if(!cursor&&(!saved||saved.generatedAt<Date.now()-6*3600000)&&Date.now()-(this.lastAttempt.get(profileId)||0)>60000)void this.refresh(profileId);
     if(!saved)return {state:'pending',epoch:p.epoch,items:[],retryAfterS:15};
-    const end=offset+Math.max(1,Math.min(20,limit));
+    const pageLimit=Math.max(1,Math.min(20,limit));
+    // Watched state can change after the ranking was generated. Scan through
+    // hidden entries until the page is full, and bind the next cursor to the
+    // actual ranking offset so those entries are not revisited forever.
+    const items=[];let end=offset;
+    while(end<saved.items.length&&items.length<pageLimit){
+      const c=saved.items[end++];
+      if(!this.store.seen(profileId,c.kind,c.tmdbId,c.title,c.year))items.push(c);
+    }
     const invalidated=saved.generatedAt===0;
     return {state:this.jobs.has(profileId)||invalidated?'refreshing':'ready',epoch:p.epoch,generatedAt:saved.generatedAt,revision:saved.revision,
       retryAfterS:invalidated?Math.max(15,Math.ceil((60000-(Date.now()-(this.lastAttempt.get(profileId)||0)))/1000)):15,
-      items:saved.items.slice(offset,end).filter(c=>!this.store.seen(profileId,c.kind,c.tmdbId,c.title,c.year)),nextCursor:end<saved.items.length?Buffer.from(JSON.stringify({profileId,epoch:p.epoch,revision:saved.revision,offset:end})).toString('base64url'):null};
+      items,nextCursor:end<saved.items.length?Buffer.from(JSON.stringify({profileId,epoch:p.epoch,revision:saved.revision,offset:end})).toString('base64url'):null};
   }
 }
 module.exports={RecommendationService};

@@ -21,6 +21,10 @@ class MarqueeNav(
     private val onTab: ((String) -> Unit)? = null
 ) : LinearLayout(context) {
 
+    private var activeItem: View? = null
+
+    fun focusActiveTab() = activeItem?.requestFocus() ?: false
+
     private val profileName: TextView
     private val profileAvatar: TextView
 
@@ -67,10 +71,12 @@ class MarqueeNav(
     }
 
     private fun addTab(parent: LinearLayout, key: String, label: String) {
-        parent.addView(TabItem(context, key, label, activeTab == key) { selected ->
+        val tab = TabItem(context, key, label, activeTab == key) { selected ->
             val handler = onTab
             if (handler != null) handler(selected) else navigate(context, selected)
-        }, LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply {
+        }
+        if (activeTab == key) activeItem = tab
+        parent.addView(tab, LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply {
             marginEnd = dp(4)
         })
     }
@@ -99,7 +105,7 @@ class MarqueeNav(
                 Color.TRANSPARENT,
                 6,
                 2,
-                MarqueeUi.INK
+                MarqueeUi.INK, strokeOnNormal = false
             )
             setOnFocusChangeListener { v, _ ->
                 MarqueeUi.scaleOnFocus(v, 1.04f)
@@ -145,17 +151,21 @@ class MarqueeNav(
             isFocusable = true
             isFocusableInTouchMode = true
             clipChildren = false
-            background = MarqueeUi.focusSelector(context, Color.TRANSPARENT, Color.TRANSPARENT, 0)
+            background = MarqueeUi.focusSelector(context, Color.TRANSPARENT, MarqueeUi.INK, 5)
             setOnFocusChangeListener { v, _ -> MarqueeUi.scaleOnFocus(v, 1.04f) }
 
             labelView = MarqueeUi.text(context, label, 18f, MarqueeUi.SAND, MarqueeUi.body()).apply {
                 gravity = Gravity.CENTER
                 setPadding(MarqueeUi.dp(context, 12), 0, MarqueeUi.dp(context, 12), 0)
-                setTextColor(MarqueeUi.textColors(MarqueeUi.SAND, MarqueeUi.INK, MarqueeUi.INK))
+                setTextColor(MarqueeUi.textColors(MarqueeUi.SAND, MarqueeUi.GROUND, MarqueeUi.INK))
                 isDuplicateParentStateEnabled = true
             }
             addView(labelView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
+            if (selected) {
+                addView(View(context).apply { setBackgroundColor(MarqueeUi.BULB) },
+                    LayoutParams(MarqueeUi.dp(context, 32), MarqueeUi.dp(context, 3), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+            }
             isSelected = selected
             setOnClickListener { onSelected(key) }
         }

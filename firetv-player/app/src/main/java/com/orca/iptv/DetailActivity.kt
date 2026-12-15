@@ -81,8 +81,7 @@ class DetailActivity : AppCompatActivity() {
         ))
 
         val hero = FrameLayout(this)
-        backdrop = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
+        backdrop = BillboardArt(this).apply {
             alpha = 0.75f
         }
         hero.addView(backdrop, FrameLayout.LayoutParams(
@@ -91,7 +90,7 @@ class DetailActivity : AppCompatActivity() {
         ))
         hero.addView(View(this).apply {
             background = MarqueeUi.verticalGradient(
-                intArrayOf(MarqueeUi.GROUND, 0xCC000000.toInt(), 0x00000000),
+                intArrayOf(MarqueeUi.GROUND, MarqueeUi.GROUND, 0xDD000000.toInt(), 0x62000000, 0),
                 GradientDrawable.Orientation.LEFT_RIGHT
             )
         }, FrameLayout.LayoutParams(
@@ -100,8 +99,8 @@ class DetailActivity : AppCompatActivity() {
         ))
         hero.addView(View(this).apply {
             background = MarqueeUi.verticalGradient(
-                intArrayOf(0x00000000, 0xAA000000.toInt(), MarqueeUi.GROUND),
-                GradientDrawable.Orientation.BOTTOM_TOP
+                intArrayOf(0x44000000, 0x00000000, 0x88000000.toInt(), MarqueeUi.GROUND),
+                GradientDrawable.Orientation.TOP_BOTTOM
             )
         }, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
@@ -129,7 +128,7 @@ class DetailActivity : AppCompatActivity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             setLineSpacing(dp(4).toFloat(), 1f)
         }
-        column.addView(plot, LinearLayout.LayoutParams(dp(760), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        column.addView(plot, LinearLayout.LayoutParams(dp(560), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(18)
         })
 
@@ -262,7 +261,7 @@ class DetailActivity : AppCompatActivity() {
         val name = data?.name?.takeIf { it.isNotBlank() } ?: itemName
         title.text = Catalog.displayName(name)
         val bits = ArrayList<String>(5)
-        val year = data?.releaseDate?.take(4)
+        val year = data?.releaseDate?.take(4)?.takeIf { it.toIntOrNull() != null }
             ?: Regex("""(19|20)\d{2}""").find(itemName)?.value
         if (year != null) bits.add(year)
         data?.genre?.takeIf { it.isNotBlank() }?.let { bits.add(it) }

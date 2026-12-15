@@ -13,7 +13,26 @@ import java.util.Locale
 class XtreamClient(server: String, private val user: String, private val pass: String) {
 
     data class Category(val id: String, val name: String)
-    data class Stream(val id: String, val name: String, val icon: String, val ext: String)
+    data class Stream(
+        val id: String, val name: String, val icon: String, val ext: String,
+        val summary: Summary = Summary()
+    )
+
+    data class Summary(
+        val backdrop: String = "", val plot: String = "", val genre: String = "",
+        val year: String = "", val rating: String = ""
+    )
+
+    private fun summary(item: JSONObject): Summary {
+        fun field(key: String) = item.optString(key).trim().takeUnless { it == "null" }.orEmpty()
+        val images = item.optJSONArray("backdrop_path")
+        val backdrop = images?.optString(0) ?: field("backdrop_path")
+        return Summary(
+            backdrop.takeIf { it.startsWith("http") }.orEmpty(), field("plot"), field("genre"),
+            field("year").ifBlank { field("releaseDate") }.ifBlank { field("release_date") }.take(4),
+            field("rating")
+        )
+    }
     data class EpisodeDetails(
         val id: String,
         val season: Int,
@@ -94,7 +113,8 @@ class XtreamClient(server: String, private val user: String, private val pass: S
                     id = id,
                     name = o.optString("name").ifBlank { "Channel" },
                     icon = o.optString("stream_icon"),
-                    ext = o.optString("container_extension", "mp4").ifBlank { "mp4" }
+                    ext = o.optString("container_extension", "mp4").ifBlank { "mp4" },
+                    summary = summary(o)
                 )
             )
         }
@@ -114,7 +134,8 @@ class XtreamClient(server: String, private val user: String, private val pass: S
                     id = id,
                     name = o.optString("name").ifBlank { "Series" },
                     icon = o.optString("cover"),
-                    ext = ""
+                    ext = "",
+                    summary = summary(o)
                 )
             )
         }
@@ -200,7 +221,8 @@ class XtreamClient(server: String, private val user: String, private val pass: S
             plot = info.optString("plot").ifBlank { info.optString("description") },
             genre = info.optString("genre"),
             releaseDate = info.optString("releasedate")
-                .ifBlank { info.optString("release_date") },
+                .ifBlank { info.optString("release_date") }
+                .ifBlank { info.optString("year") },
             rating = info.opt("rating")?.toString().orEmpty(),
             durationMinutes = if (duration > 0) duration / 60 else info.optInt("duration", 0)
         )

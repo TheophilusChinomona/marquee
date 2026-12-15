@@ -620,7 +620,7 @@ class SearchActivity : AppCompatActivity() {
         }
         when (result.mode) {
             MODE_LIVE -> startActivity(
-                PlayerActivity.intent(this, client.liveUrl(result.item.id), result.item.name)
+                PlayerActivity.liveIntent(this, client, result.item.id, result.item.name)
             )
             MODE_VOD -> startActivity(
                 PlayerActivity.intent(

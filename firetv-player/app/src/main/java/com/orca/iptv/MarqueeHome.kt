@@ -14,6 +14,34 @@ import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
+internal class BillboardArt(context: Context) : ImageView(context) {
+    // Providers often send a tall poster in place of a landscape backdrop.
+    // Anchor it on the right and keep the upper artwork in the frame.
+    override fun setImageDrawable(drawable: android.graphics.drawable.Drawable?) {
+        super.setImageDrawable(drawable)
+        updateCrop()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        updateCrop()
+    }
+
+    private fun updateCrop() {
+        val art = drawable ?: return
+        if (width == 0 || height == 0 || art.intrinsicWidth <= 0 || art.intrinsicHeight <= 0) return
+        if (art.intrinsicWidth >= art.intrinsicHeight) {
+            scaleType = ScaleType.CENTER_CROP
+            return
+        }
+        scaleType = ScaleType.MATRIX
+        val scale = maxOf(width * 0.65f / art.intrinsicWidth, height.toFloat() / art.intrinsicHeight)
+        imageMatrix = android.graphics.Matrix().apply {
+            setScale(scale, scale)
+            postTranslate(width - art.intrinsicWidth * scale, (height - art.intrinsicHeight * scale) * 0.25f)
+        }
+    }
+}
 data class MarqueeCardItem(
     val item: Catalog.Item,
     val mode: Int,
@@ -54,67 +82,52 @@ class MarqueeHeroView(
             orientation = GradientDrawable.Orientation.TL_BR
         }
 
-        image = ImageView(context).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            alpha = 0.82f
-        }
+        image = BillboardArt(context)
         addView(image, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         addView(View(context).apply {
             background = MarqueeUi.verticalGradient(
-                intArrayOf(MarqueeUi.GROUND, 0xCC000000.toInt(), 0x00000000),
+                intArrayOf(MarqueeUi.GROUND, MarqueeUi.GROUND, MarqueeUi.GROUND, 0xCC000000.toInt(), 0x55000000, 0, 0),
                 GradientDrawable.Orientation.LEFT_RIGHT
             )
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         addView(View(context).apply {
             background = MarqueeUi.verticalGradient(
-                intArrayOf(0x00000000, 0x88000000.toInt(), MarqueeUi.GROUND),
+                intArrayOf(MarqueeUi.GROUND, 0x77000000, 0, 0, 0, 0),
                 GradientDrawable.Orientation.BOTTOM_TOP
             )
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        reason = MarqueeUi.text(context, "", 15f, MarqueeUi.BULB, MarqueeUi.medium()).apply {
-            maxLines = 1
-            letterSpacing = 0.14f
-            ellipsize = android.text.TextUtils.TruncateAt.END
+        val column = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
         }
-        addView(reason, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-            leftMargin = dp(48)
-            topMargin = dp(104)
+        addView(column, LayoutParams(dp(630), LayoutParams.MATCH_PARENT).apply {
+            leftMargin = dp(44)
+            topMargin = dp(84)
+            bottomMargin = dp(12)
         })
-
-        title = MarqueeUi.text(context, "", 52f, MarqueeUi.INK, MarqueeUi.display()).apply {
-            maxLines = 2
-            ellipsize = android.text.TextUtils.TruncateAt.END
+        fun line(size: Float, color: Int, lines: Int, gap: Int, type: android.graphics.Typeface): TextView {
+            val view = MarqueeUi.text(context, "", size, color, type).apply {
+                maxLines = lines
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            column.addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(gap) })
+            return view
         }
-        addView(title, LayoutParams(dp(760), LayoutParams.WRAP_CONTENT).apply {
-            leftMargin = dp(48)
-            topMargin = dp(124)
-        })
-
-        meta = MarqueeUi.text(context, "", 16f, MarqueeUi.SAND, MarqueeUi.medium()).apply {
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
+        reason = line(15f, 0xFFFF464E.toInt(), 1, 0, MarqueeUi.medium()).apply { letterSpacing = 0.18f }
+        title = line(48f, MarqueeUi.INK, 2, 3, MarqueeUi.display())
+        meta = line(17f, MarqueeUi.INK, 1, 5, MarqueeUi.medium())
+        plot = line(17f, 0xFFEBEBEB.toInt(), 2, 8, MarqueeUi.body()).apply {
+            setPadding(0, 0, dp(100), 0)
         }
-        addView(meta, LayoutParams(dp(720), LayoutParams.WRAP_CONTENT).apply {
-            leftMargin = dp(48)
-            topMargin = dp(266)
-        })
-
-        plot = MarqueeUi.text(context, "", 18f, MarqueeUi.INK, MarqueeUi.body()).apply {
-            maxLines = 2
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setLineSpacing(dp(4).toFloat(), 1f)
-        }
-        addView(plot, LayoutParams(dp(660), LayoutParams.WRAP_CONTENT).apply {
-            leftMargin = dp(48)
-            topMargin = dp(296)
-        })
 
         val buttons = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
         }
         playButton = MarqueeUi.button(context, "▶  Play", primary = true).apply {
             setOnClickListener { item?.let(onPlay) }
@@ -133,10 +146,12 @@ class MarqueeHeroView(
             marginStart = dp(12)
         })
 
-        addView(buttons, LayoutParams(LayoutParams.WRAP_CONTENT, dp(46)).apply {
-            leftMargin = dp(48)
-            topMargin = dp(368)
-        })
+        listButton.setOnKeyListener { _, key, _ -> key == android.view.KeyEvent.KEYCODE_DPAD_RIGHT }
+        column.addView(buttons, LinearLayout.LayoutParams(-2, dp(46)).apply { topMargin = dp(18) })
+        listOf(playButton, details, listButton).forEach { button ->
+            button.background = MarqueeUi.focusSelector(context, 0xB33D3D3D.toInt(), MarqueeUi.INK, 6)
+            button.setTextColor(MarqueeUi.textColors(MarqueeUi.INK, MarqueeUi.GROUND))
+        }
     }
 
     fun bind(item: Catalog.Item, info: XtreamClient.MovieDetails? = null, mode: Int = MODE_VOD) {
@@ -144,9 +159,21 @@ class MarqueeHeroView(
         this.itemMode = mode
         val displayName = Catalog.displayName(item.name)
         title.text = displayName
+        title.textSize = when {
+            displayName.length > 29 -> 34f
+            displayName.length > 21 -> 39f
+            else -> 48f
+        }
+        val resume = HistoryStore.all(context, ProfileStore.activeId(context))
+            .firstOrNull { it.id == item.id && it.mode == mode && it.positionMs > 0 }
+        playButton.text = when {
+            mode == MODE_SERIES -> "Episodes"
+            resume != null -> "▶  Resume"
+            else -> "▶  Play"
+        }
         reason.text = if (mode == MODE_SERIES) "SERIES" else "FILM"
         val pieces = ArrayList<String>(4)
-        val year = Regex("""(19|20)\d{2}""").find(displayName)?.value
+        val year = Regex("""(19|20)\d{2}""").find(info?.releaseDate.orEmpty() + " " + item.name)?.value
         if (year != null) pieces.add(year)
         val genre = info?.genre?.takeIf { it.isNotBlank() }
         if (genre != null) pieces.add(genre.split(",").take(2).joinToString(" / ").trim())
@@ -154,11 +181,11 @@ class MarqueeHeroView(
         if (rating != null) pieces.add("★ $rating")
         val duration = info?.durationMinutes?.takeIf { it > 0 }
         if (duration != null) pieces.add("${duration / 60}h ${duration % 60}m")
-        if (pieces.isEmpty()) pieces.add("Movie")
+        meta.visibility = if (pieces.isEmpty()) GONE else VISIBLE
         meta.text = pieces.joinToString("  •  ")
 
-        plot.text = info?.plot?.takeIf { it.isNotBlank() }
-            ?: "A hand-picked title from your provider. Press Play to start."
+        plot.text = info?.plot?.trim().orEmpty()
+        plot.visibility = if (plot.text.isBlank()) GONE else VISIBLE
         ImageLoader.load(info?.backdrop?.ifBlank { item.icon } ?: item.icon, image)
         listButton.text = if (FavoriteStore.isFavorite(context, ProfileStore.activeId(context), item.id, itemMode)) {
             "✓  In My List"
@@ -285,7 +312,7 @@ private class MarqueeCardView(
                 width = dp(164); height = dp(250)
             }
             else -> {
-                width = dp(208); height = dp(126)
+                width = dp(220); height = dp(126)
             }
         }
         layoutParams = RecyclerView.LayoutParams(width, height)
@@ -307,7 +334,7 @@ private class MarqueeCardView(
 
         frame.addView(View(context).apply {
             background = MarqueeUi.verticalGradient(
-                intArrayOf(0x00000000, 0x99000000.toInt(), 0xE6000000.toInt()),
+                intArrayOf(0xF5000000.toInt(), 0x44000000, 0x00000000),
                 GradientDrawable.Orientation.BOTTOM_TOP
             )
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -331,7 +358,7 @@ private class MarqueeCardView(
 
         val textBlock = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), 0, dp(10), dp(9))
+            setPadding(dp(10), 0, dp(10), dp(if (kind == MarqueeCardKind.LANDSCAPE) 17 else 10))
         }
         title = MarqueeUi.text(context, "", if (kind == MarqueeCardKind.POSTER) 15f else 16f, MarqueeUi.INK, MarqueeUi.medium()).apply {
             maxLines = 2

@@ -97,6 +97,15 @@ object Online {
     }
 }
 
+/** Older resolvers expose extensionless HLS relays that Media3 cannot infer. */
+internal fun playbackUrl(direct: String, relay: String, container: String): String {
+    if (!relay.startsWith("https://") && !relay.startsWith("http://")) return direct
+    if (container.equals("hls", ignoreCase = true) &&
+        !relay.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
+    ) return direct
+    return relay
+}
+
 /** Talks to our own resolver: one host on the LAN, three small endpoints. */
 class ResolverClient(private val base: String, private val key: String = "") {
 
@@ -208,9 +217,9 @@ class ResolverClient(private val base: String, private val key: String = "") {
             query.append("&episode=").append(if (episode > 0) episode else 1)
         }
         val json = get(query.toString(), readTimeoutMs = 110_000) ?: return null
-        val url = json.optString("url")
-        if (url.isBlank()) return null
         val container = json.optString("container").ifBlank { "mp4" }
+        val url = playbackUrl(json.optString("url"), json.optString("streamUrl"), container)
+        if (url.isBlank()) return null
         return Online.Playback(url, container)
     }
 

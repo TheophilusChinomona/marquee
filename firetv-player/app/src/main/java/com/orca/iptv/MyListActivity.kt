@@ -117,11 +117,7 @@ class MyListActivity : AppCompatActivity() {
     private fun open(favorite: Favorite) {
         when (favorite.mode) {
             MODE_LIVE -> startActivity(
-                PlayerActivity.intent(
-                    this,
-                    client.liveUrl(favorite.id),
-                    favorite.name
-                )
+                PlayerActivity.liveIntent(this, client, favorite.id, favorite.name)
             )
             MODE_SERIES -> startActivity(
                 SeriesActivity.intent(this, favorite.id, favorite.name)

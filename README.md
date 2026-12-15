@@ -23,7 +23,7 @@ The result is a small, opinionated client that treats a Fire TV Stick like a cin
 
 - **Netflix-inspired 10-foot UI** — pure-black ground, white type, a single red accent, artwork-first rails, white focus outlines, and smooth D-pad focus.
 - **Home** — full-bleed billboard with Play / More Info / My List, then Continue Watching, Live Now, For You, Because You Watched, Top 10, New Releases, and My List rails.
-- **Live TV guide** — every channel from your provider, virtualised rows, channel logos, a synced timeline with a live "now" marker, per-row EPG loaded lazily, and a category picker.
+- **Live TV** — pause on a channel for a muted live preview. Press OK to watch fullscreen or hold OK to save it under **My channels**. Right opens the playback actions. Menu toggles the full programme guide, where you can focus a show for its description. The timeline updates every minute. Live playback also shows current and upcoming programmes when the provider supplies a schedule.
 - **Series** — cinematic backdrop, season dropdown, a horizontal episode rail with stills and progress bars, an episode summary, and a Resume button for the last-watched episode.
 - **Movies** — detail page with backdrop, metadata, plot, Play/Resume, My List, and More Like This.
 - **Continue Watching** — per-profile playback history with resume positions, saved periodically and on exit, so force-stops don't lose your place.

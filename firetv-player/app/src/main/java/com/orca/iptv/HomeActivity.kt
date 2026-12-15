@@ -68,6 +68,16 @@ class HomeActivity : AppCompatActivity() {
         UpdatePrompt.refocus()
     }
 
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN &&
+            event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP && hero?.hasFocus() == true
+        ) {
+            scroll.scrollTo(0, 0)
+            return nav.focusActiveTab()
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private fun buildUi() {
         root = FrameLayout(this).apply {
             setBackgroundColor(MarqueeUi.GROUND)
@@ -172,7 +182,7 @@ class HomeActivity : AppCompatActivity() {
                 this,
                 onPlay = { item ->
                     if (mode == MODE_SERIES) openSeries(item)
-                    else playVod(item)
+                    else playVod(item, history.firstOrNull { it.mode == mode && it.id == item.id }?.positionMs ?: 0L)
                 },
                 onDetails = { item ->
                     if (mode == MODE_SERIES) openSeries(item)
@@ -192,7 +202,7 @@ class HomeActivity : AppCompatActivity() {
             hero = view
             content.addView(view, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(430)
+                dp(352)
             ))
             view.bind(featured, null, mode)
             view.post { view.requestDefaultFocus() }
@@ -303,7 +313,7 @@ class HomeActivity : AppCompatActivity() {
     private fun openCard(card: MarqueeCardItem) {
         when (card.mode) {
             MODE_LIVE -> startActivity(
-                PlayerActivity.intent(this, client.liveUrl(card.item.id), card.item.name)
+                PlayerActivity.liveIntent(this, client, card.item.id, card.item.name)
             )
             MODE_SERIES -> openSeries(card.item)
             else -> playVod(card.item, card.positionMs)

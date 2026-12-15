@@ -2,301 +2,287 @@ package com.orca.iptv
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
-import android.view.Gravity
-import android.view.View
-import android.widget.Button
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.text.TextUtils
+import android.view.*
+import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
+import androidx.core.view.doOnNextLayout
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 
 class BrowseActivity : AppCompatActivity() {
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var request: Job? = null
     private lateinit var client: XtreamClient
-    private var mode = MODE_LIVE
-    private var pendingCategoryId: String? = null
-
-    private lateinit var categoriesView: RecyclerView
-    private lateinit var chipRow: LinearLayout
-    private var allCategories: List<XtreamClient.Category> = emptyList()
-    private var selectedChip: String? = null
-    private val chipViews = ArrayList<Pair<String?, TextView>>()
-    private lateinit var streamsView: RecyclerView
-    private lateinit var progress: View
+    private val mode by lazy { intent.getIntExtra(EXTRA_MODE, MODE_LIVE) }
+    private val movies get() = mode == MODE_VOD
+    private val section get() = if (movies) "Movies" else "Series"
+    private lateinit var nav: MarqueeNav
+    private lateinit var grid: RecyclerView
+    private lateinit var drawer: View
+    private lateinit var categories: RecyclerView
+    private lateinit var categoryButton: TextView
+    private lateinit var sort: TextView
+    private lateinit var heading: TextView
+    private lateinit var count: TextView
     private lateinit var status: TextView
-    private lateinit var categoryAdapter: CategoryAdapter
-    private lateinit var streamAdapter: StreamAdapter
+    private lateinit var banner: BrowseBanner
+    private val shelves = CategoryAdapter {
+        closeDrawer()
+        if (it != category || titles.isEmpty()) loadTitles(it) else focusTitle()
+    }
+    private val cards = StreamAdapter(::preview, ::open, ::toggleFavorite)
+    private var all = emptyList<XtreamClient.Category>()
+    private var category: XtreamClient.Category? = null
+    private var titles = emptyList<XtreamClient.Stream>()
+    private var focused: XtreamClient.Stream? = null
+    private var index = 0
+    private var alphabetical = false
+    private var language = CategoryLabel.ALL
+    private var watched = emptyMap<String, HistoryEntry>()
+    private fun dp(n: Int) = MarqueeUi.dp(this, n)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val creds = Prefs.load(this)
-        if (creds == null) {
+        if (mode == MODE_LIVE) {
+            startActivity(LiveGuideActivity.intent(this))
             finish()
             return
         }
+        val creds = Prefs.load(this) ?: return finish()
         client = XtreamClient(creds.server, creds.user, creds.pass)
-        mode = intent.getIntExtra(EXTRA_MODE, MODE_LIVE)
-        pendingCategoryId = intent.getStringExtra(EXTRA_CATEGORY)
-
         setContentView(R.layout.activity_browse)
-        categoriesView = findViewById(R.id.categories)
-        chipRow = findViewById(R.id.chipRow)
-        streamsView = findViewById(R.id.streams)
-        progress = findViewById(R.id.progress)
+        val active = section.lowercase()
+        nav = MarqueeNav(this, active) { if (it != active) MarqueeNav.navigate(this, it) }
+        banner = BrowseBanner(this, findViewById(R.id.billboard), nav, movies)
         status = findViewById(R.id.status)
-
-        val activeTab = when (mode) {
-            MODE_LIVE -> "live"
-            MODE_VOD -> "movies"
-            else -> "series"
+        status.background = MarqueeUi.focusSelector(this, MarqueeUi.VELVET, MarqueeUi.INK, 6)
+        status.setTextColor(MarqueeUi.textColors(MarqueeUi.INK, Color.BLACK))
+        grid = findViewById(R.id.streams)
+        grid.layoutManager = GridLayoutManager(this, COLUMNS)
+        grid.adapter = cards
+        grid.itemAnimator = null
+        drawer = findViewById(R.id.categoryOverlay)
+        categories = findViewById(R.id.categories)
+        categories.layoutManager = LinearLayoutManager(this)
+        categories.adapter = shelves
+        findViewById<TextView>(R.id.categoryHeading).text = if (movies) "Movie categories" else "Series categories"
+        heading = MarqueeUi.text(this, section, 23f, MarqueeUi.INK, MarqueeUi.medium()).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
-        findViewById<FrameLayout>(R.id.navHost).addView(
-            MarqueeNav(this, activeTab) { tab ->
-                if (tab != activeTab) MarqueeNav.navigate(this, tab)
-            },
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                (80 * resources.displayMetrics.density).toInt()
-            )
-        )
-
-        categoriesView.layoutManager = LinearLayoutManager(this)
-        configureGrid()
-        categoryAdapter = CategoryAdapter { loadStreams(it) }
-        streamAdapter = StreamAdapter(
-            live = mode == MODE_LIVE,
-            isFavorite = { stream ->
-                FavoriteStore.isFavorite(
-                    this,
-                    ProfileStore.activeId(this),
-                    stream.id,
-                    mode
-                )
-            },
-            onLongClick = { stream -> toggleFavorite(stream) }
-        ) { play(it) }
-        categoriesView.adapter = categoryAdapter
-        streamsView.adapter = streamAdapter
-
-        findViewById<Button>(R.id.tabLive).setOnClickListener { setMode(MODE_LIVE) }
-        findViewById<Button>(R.id.tabVod).setOnClickListener { setMode(MODE_VOD) }
-        findViewById<Button>(R.id.tabSeries).setOnClickListener { setMode(MODE_SERIES) }
-        updateTabs()
-
+        count = MarqueeUi.text(this, "", 15f, MarqueeUi.SAND, MarqueeUi.body())
+        categoryButton = button("Categories  ▾") { openDrawer() }
+        sort = button("Sort   ·   Default") {
+            alphabetical = !alphabetical
+            sort.text = if (alphabetical) "Sort   ·   A–Z" else "Sort   ·   Default"
+            displayTitles()
+        }
+        findViewById<LinearLayout>(R.id.browseToolbar).apply {
+            addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(count)
+            addView(categoryButton)
+            addView(sort)
+        }
+        categoryButton.requestFocus()
         loadCategories()
     }
 
-    private fun setMode(newMode: Int) {
-        if (mode == newMode) return
-        mode = newMode
-        updateTabs()
-        configureGrid()
-        streamAdapter = StreamAdapter(
-            live = mode == MODE_LIVE,
-            isFavorite = { stream ->
-                FavoriteStore.isFavorite(
-                    this,
-                    ProfileStore.activeId(this),
-                    stream.id,
-                    mode
-                )
-            },
-            onLongClick = { stream -> toggleFavorite(stream) }
-        ) { play(it) }
-        streamsView.adapter = streamAdapter
-        status.text = ""
-        loadCategories()
-    }
-
-    private fun configureGrid() {
-        streamsView.layoutManager =
-            GridLayoutManager(this, if (mode == MODE_LIVE) 4 else 6)
-    }
-
-    private fun updateTabs() {
-        val activeText = ContextCompat.getColor(this, R.color.focused_text)
-        val idleText = ContextCompat.getColor(this, R.color.text)
-        applyTab(findViewById(R.id.tabLive), mode == MODE_LIVE, activeText, idleText)
-        applyTab(findViewById(R.id.tabVod), mode == MODE_VOD, activeText, idleText)
-        applyTab(findViewById(R.id.tabSeries), mode == MODE_SERIES, activeText, idleText)
-    }
-
-    private fun applyTab(
-        button: Button,
-        selected: Boolean,
-        activeText: Int,
-        idleText: Int
-    ) {
-        button.isSelected = selected
-        button.setTextColor(if (selected) activeText else idleText)
-    }
+    private fun button(label: String, click: () -> Unit) =
+        MarqueeUi.text(this, label, 16f, MarqueeUi.INK, MarqueeUi.medium()).apply {
+            layoutParams = LinearLayout.LayoutParams(-2, dp(36)).apply { marginStart = dp(12) }
+            gravity = Gravity.CENTER
+            isFocusable = true
+            background = MarqueeUi.focusSelector(context, MarqueeUi.VELVET2, MarqueeUi.INK, 6)
+            setTextColor(MarqueeUi.textColors(MarqueeUi.INK, Color.BLACK, 0xffff6267.toInt()))
+            setPadding(dp(16), 0, dp(16), 0)
+            setOnClickListener { click() }
+        }
 
     private fun loadCategories() {
-        progress.visibility = View.VISIBLE
-        val action = when (mode) {
-            MODE_LIVE -> "get_live_categories"
-            MODE_VOD -> "get_vod_categories"
-            else -> "get_series_categories"
-        }
-        scope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { client.categories(action) } }
-            progress.visibility = View.GONE
-            result.onFailure {
-                status.text = "Could not load categories: ${it.message}"
-                return@launch
+        loading()
+        request = scope.launch {
+            all = withContext(Dispatchers.IO) {
+                runCatching { client.categories(if (movies) "get_vod_categories" else "get_series_categories") }
+            }.getOrElse { return@launch message("Couldn’t load categories. Press OK to retry.", ::loadCategories) }
+            val selected = all.find { it.id == intent.getStringExtra(EXTRA_CATEGORY) }
+                ?: all.firstOrNull() ?: return@launch message("No categories. Press OK to refresh.", ::loadCategories)
+            val chips = all.map { CategoryNames.parse(it.name).chip }.distinct()
+                .filter { it != CategoryLabel.ALL }.sortedBy(CategoryNames::sortKey)
+            findViewById<View>(R.id.languages).visibility = if (chips.isEmpty()) View.GONE else View.VISIBLE
+            val row = findViewById<LinearLayout>(R.id.chipRow)
+            for (chip in listOf(CategoryLabel.ALL) + chips) {
+                row.addView(button(chip) { filter(chip) }.apply {
+                    if (row.childCount == 0) (layoutParams as LinearLayout.LayoutParams).marginStart = 0
+                })
             }
-            val list = result.getOrDefault(emptyList())
-            android.util.Log.i("FireIPTV", "categories mode=$mode count=${list.size}")
-            allCategories = list
-            rebuildChips()
-            val target = list.firstOrNull { it.id == pendingCategoryId }
-            pendingCategoryId = null
-            applyChip(null, target)
+            categoryButton.isEnabled = true
+            loadTitles(selected)
         }
     }
 
+    private fun filter(chip: String) {
+        language = chip
+        val row = findViewById<LinearLayout>(R.id.chipRow)
+        for (i in 0 until row.childCount) {
+            val child = row.getChildAt(i) as TextView
+            child.isSelected = child.text == chip
+        }
+        val filtered = chip != CategoryLabel.ALL
+        val list = if (filtered) all.filter { CategoryNames.parse(it.name).chip == chip } else all
+        shelves.submit(list, category?.id, filtered)
+        categories.scrollToPosition(shelves.activeIndex())
+    }
 
-    /**
-     * Language chips: `[EN] NETFLIX`, `AF | DSTV SPORT` and `VIP | FIFA PLUS` all
-     * belong to different audiences, so pick the audience first and the list becomes
-     * short enough to read.
-     */
-    private fun rebuildChips() {
-        chipRow.removeAllViews()
-        chipViews.clear()
+    private fun openDrawer() {
+        if (all.isEmpty()) return
+        findViewById<ViewGroup>(R.id.libraryContent).descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        drawer.visibility = View.VISIBLE
+        filter(language)
+        categories.doOnNextLayout { categories.layoutManager?.findViewByPosition(shelves.activeIndex())?.requestFocus() }
+    }
 
-        val chips = LinkedHashSet<String>()
-        allCategories.forEach { chips.add(CategoryNames.parse(it.name).chip) }
-        val ordered = chips.sortedBy { CategoryNames.sortKey(it) }
+    private fun closeDrawer() {
+        drawer.visibility = View.GONE
+        findViewById<ViewGroup>(R.id.libraryContent).descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        categoryButton.requestFocus()
+    }
 
-        (listOf<String?>(null) + ordered).forEach { chip ->
-            val view = MarqueeUi.text(
-                this,
-                chip ?: CategoryLabel.ALL,
-                14f,
-                MarqueeUi.SAND,
-                MarqueeUi.medium()
-            ).apply {
-                gravity = Gravity.CENTER
-                isFocusable = true
-                isFocusableInTouchMode = true
-                setPadding(MarqueeUi.dp(this@BrowseActivity, 14), 0, MarqueeUi.dp(this@BrowseActivity, 14), 0)
-                background = MarqueeUi.focusSelector(this@BrowseActivity, 0x00000000, MarqueeUi.INK, 20)
-                setTextColor(MarqueeUi.textColors(MarqueeUi.SAND, MarqueeUi.GROUND))
-                setOnFocusChangeListener { v, _ -> MarqueeUi.scaleOnFocus(v, 1.04f) }
-                setOnClickListener { applyChip(chip) }
+    override fun onBackPressed() {
+        if (::drawer.isInitialized && drawer.isShown) closeDrawer() else super.onBackPressed()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (::drawer.isInitialized && event.action == KeyEvent.ACTION_DOWN) {
+            if (event.keyCode == KeyEvent.KEYCODE_MENU) {
+                if (event.repeatCount == 0) {
+                    if (drawer.isShown) closeDrawer() else openDrawer()
+                }
+                return true
             }
-            chipRow.addView(view, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.MATCH_PARENT
-            ).apply { marginEnd = MarqueeUi.dp(this@BrowseActivity, 6) })
-            chipViews.add(chip to view)
-        }
-        styleChips()
-    }
-
-    private fun styleChips() {
-        chipViews.forEach { (chip, view) ->
-            val active = chip == selectedChip
-            view.setTextColor(
-                if (active) MarqueeUi.INK else MarqueeUi.SAND
-            )
-            view.setTypeface(if (active) MarqueeUi.medium() else MarqueeUi.body())
-        }
-    }
-
-    private fun applyChip(chip: String?, select: XtreamClient.Category? = null) {
-        selectedChip = chip
-        categoryAdapter.setChipFilter(chip)
-        val visible = if (chip == null) {
-            allCategories
-        } else {
-            allCategories.filter { CategoryNames.parse(it.name).chip == chip }
-        }
-        categoryAdapter.submit(visible)
-        styleChips()
-        val target = select?.takeIf { wanted -> visible.any { it.id == wanted.id } }
-            ?: visible.firstOrNull()
-        if (target != null) {
-            loadStreams(target)
-        } else {
-            status.text = getString(R.string.no_streams)
-        }
-    }
-
-    private fun loadStreams(category: XtreamClient.Category) {
-        progress.visibility = View.VISIBLE
-        status.text = ""
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    when (mode) {
-                        MODE_LIVE -> client.streams("get_live_streams", category.id)
-                        MODE_VOD -> client.streams("get_vod_streams", category.id)
-                        else -> client.series(category.id)
+            if (drawer.isShown && categories.hasFocus() && event.keyCode == KeyEvent.KEYCODE_DPAD_UP &&
+                categories.findFocus()?.let { categories.getChildAdapterPosition(it) } == 0) {
+                val row = findViewById<LinearLayout>(R.id.chipRow)
+                for (i in 0 until row.childCount) {
+                    val child = row.getChildAt(i)
+                    if (child.isSelected) return child.requestFocus()
+                }
+            }
+            if (!drawer.isShown) {
+                val toolbar = categoryButton.isFocused || sort.isFocused
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (toolbar) return nav.focusActiveTab()
+                        if ((grid.hasFocus() && index < COLUMNS) || status.isFocused) return categoryButton.requestFocus()
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (nav.hasFocus()) return categoryButton.requestFocus()
+                        if (toolbar) { focusTitle(); return true }
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                        if (movies && grid.hasFocus()) {
+                            if (event.repeatCount == 0) focused?.let {
+                                startActivity(PlayerActivity.intent(this, client.vodUrl(it.id, it.ext), it.name,
+                                    it.id, mode, it.icon, category?.id.orEmpty(), it.ext,
+                                    startPositionMs = watched[it.id]?.positionMs ?: 0L))
+                            }
+                            return true
+                        }
                     }
                 }
             }
-            progress.visibility = View.GONE
-            result.onFailure {
-                status.text = "Could not load items: ${it.message}"
-                return@launch
-            }
-            val list = result.getOrDefault(emptyList())
-            android.util.Log.i("FireIPTV", "items mode=$mode category=${category.name} count=${list.size}")
-            streamAdapter.submit(list)
-            status.text = if (list.isEmpty()) getString(R.string.no_streams) else ""
-            streamsView.post {
-                streamsView.scrollToPosition(0)
-                streamsView.layoutManager?.findViewByPosition(0)?.requestFocus()
-            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun loading() {
+        status.visibility = View.GONE
+        findViewById<View>(R.id.progress).visibility = View.VISIBLE
+        sort.isEnabled = false
+        count.text = ""
+        focused = null
+        titles = emptyList()
+        cards.submit(titles)
+        banner.clear(heading.text.toString())
+    }
+
+    private fun message(label: String, action: () -> Unit) {
+        findViewById<View>(R.id.progress).visibility = View.GONE
+        status.text = label
+        status.visibility = View.VISIBLE
+        status.isFocusable = true
+        status.setOnClickListener { action() }
+        if (!drawer.isShown) status.requestFocus()
+    }
+
+    private fun loadTitles(shelf: XtreamClient.Category) {
+        request?.cancel()
+        category = shelf
+        heading.text = CategoryNames.parse(shelf.name).shelf
+        loading()
+        request = scope.launch {
+            titles = withContext(Dispatchers.IO) {
+                runCatching { if (movies) client.streams("get_vod_streams", shelf.id) else client.series(shelf.id) }
+            }.getOrElse { return@launch message("Couldn’t load titles. Press OK to retry.") { loadTitles(shelf) } }
+            if (titles.isEmpty()) return@launch message("No titles here. Choose another category.", ::openDrawer)
+            findViewById<View>(R.id.progress).visibility = View.GONE
+            sort.isEnabled = true
+            displayTitles()
         }
     }
 
-    private fun toggleFavorite(stream: XtreamClient.Stream) {
-        val added = FavoriteStore.toggle(
-            this,
-            ProfileStore.activeId(this),
-            Catalog.Item(stream.id, stream.name, "", stream.icon, stream.ext),
-            mode
-        )
-        android.widget.Toast.makeText(
-            this,
-            if (added) "Added to favorites" else "Removed from favorites",
-            android.widget.Toast.LENGTH_SHORT
-        ).show()
+    private fun displayTitles() {
+        if (titles.isEmpty()) return
+        val list = if (alphabetical) titles.sortedBy { Catalog.displayName(it.name).lowercase() } else titles
+        cards.submit(list)
+        preview(list.first(), 0)
+        (grid.layoutManager as GridLayoutManager).scrollToPositionWithOffset(0, 0)
+        grid.doOnNextLayout { if (!drawer.isShown && !nav.hasFocus()) focusTitle() }
     }
 
-    private fun play(stream: XtreamClient.Stream) {
-        when (mode) {
-            MODE_LIVE -> startActivity(
-                PlayerActivity.intent(this, client.liveUrl(stream.id), stream.name)
-            )
-            MODE_VOD -> startActivity(
-                PlayerActivity.intent(
-                    this,
-                    client.vodUrl(stream.id, stream.ext),
-                    stream.name,
-                    stream.id,
-                    MODE_VOD,
-                    stream.icon,
-                    ""
-                )
-            )
-            else -> startActivity(SeriesActivity.intent(this, stream.id, stream.name))
+    private fun focusTitle() {
+        if (status.isShown) status.requestFocus()
+        else grid.layoutManager?.findViewByPosition(index)?.requestFocus()
+    }
+
+    private fun preview(item: XtreamClient.Stream, position: Int) {
+        index = position
+        count.text = "${position + 1} of ${titles.size}"
+        if (focused != item) {
+            focused = item
+            banner.show(item)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!::nav.isInitialized) return
+        nav.refreshProfile()
+        refreshState()
+    }
+
+    private fun refreshState() {
+        val profile = ProfileStore.activeId(this)
+        watched = HistoryStore.all(this, profile).filter { it.mode == mode }
+            .associateBy { it.seriesId.ifBlank { it.id } }
+        val saved = FavoriteStore.all(this, profile).filter { it.mode == mode }.map { it.id }.toSet()
+        cards.refresh(saved, watched)
+    }
+
+    private fun toggleFavorite(item: XtreamClient.Stream) {
+        val added = FavoriteStore.toggle(this, ProfileStore.activeId(this),
+            Catalog.Item(item.id, item.name, category?.id.orEmpty(), item.icon, item.ext), mode)
+        refreshState()
+        Toast.makeText(this, if (added) "Added to My List" else "Removed from My List", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun open(item: XtreamClient.Stream) {
+        startActivity(if (movies) DetailActivity.intent(this, item.id, item.name, item.icon,
+            item.ext, mode, category?.id.orEmpty()) else SeriesActivity.intent(this, item.id, item.name))
     }
 
     override fun onDestroy() {
@@ -305,6 +291,7 @@ class BrowseActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val COLUMNS = 6
         private const val EXTRA_MODE = "mode"
         private const val EXTRA_CATEGORY = "category"
 

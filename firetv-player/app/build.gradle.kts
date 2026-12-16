@@ -21,8 +21,8 @@ android {
         applicationId = "com.orca.iptv"
         minSdk = 21
         targetSdk = 35
-        versionCode = providers.gradleProperty("releaseVersionCode").orNull?.toInt() ?: 17
-        versionName = providers.gradleProperty("releaseVersionName").orNull ?: "1.15"
+        versionCode = providers.gradleProperty("releaseVersionCode").orNull?.toInt() ?: 29
+        versionName = providers.gradleProperty("releaseVersionName").orNull ?: "1.16.0"
         testInstrumentationRunner = "com.orca.iptv.ImageLoaderMemoryTest"
     }
 

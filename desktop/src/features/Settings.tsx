@@ -20,6 +20,7 @@ import {
   type CatalogProgressEvent,
   type DesktopApi,
 } from '../api/types';
+import { HouseholdSettings } from './Household';
 import { ErrorBanner, SettingRow, Toggle } from '../components/StatusView';
 import { DesktopUpdates } from './DesktopUpdates';
 
@@ -165,6 +166,11 @@ export default function Settings({
               catch (err) { setError(extractAppError(err, 'Unable to reach the online library.').message); }
               finally { setOnlineBusy(false); }
             }}>{onlineBusy ? 'Checking…' : 'Check connection'}</button></SettingRow>}
+            {bootstrap.online?.connected && bootstrap.online.baseUrl && activeProfile && api.householdProfiles && (
+              <HouseholdSettings api={api} name={activeProfile.name}
+                key={JSON.stringify([bootstrap.online.baseUrl, activeProfile.id, bootstrap.activeProviderId])}
+                scope={{baseUrl: bootstrap.online.baseUrl, localId: activeProfile.id, providerId: bootstrap.activeProviderId ?? null}} />
+            )}
             {bootstrap.online?.baseUrl && <SettingRow title="Disconnect online library" description="Clear saved credentials. Keep your saved titles and watch progress."><button className="button outline compact danger" type="button" disabled={onlineBusy} onClick={async () => {
               setOnlineBusy(true); setError(null);
               try { await api.onlineDisconnect?.(); onNotify('Disconnected from online library.'); }

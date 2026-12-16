@@ -283,7 +283,13 @@ export interface SettingsUpdateArgs {
   compactLibrary?: boolean;
 }
 
+export interface HouseholdProfile { id: string; name: string }
+export interface HouseholdPage { items: MediaItem[]; state: string; retryAfterS: number }
 export interface DesktopApi {
+  householdProfiles?(): Promise<HouseholdProfile[]>;
+  householdPicks?(args: {
+    baseUrl: string; localId: string; providerId: string | null; remoteId: string; sync: boolean;
+  }): Promise<HouseholdPage>;
   onlineConnect?(args: OnlineConnectArgs): Promise<Bootstrap>;
   onlineDisconnect?(): Promise<void>;
   onlineCheck?(): Promise<OnlineStatus>;
@@ -302,6 +308,7 @@ export interface DesktopApi {
   favoriteSet?(args: { ref: MediaRef; saved: boolean }): Promise<void>;
   historyList?(): Promise<HistoryItem[]>;
   settingsUpdate?(args: SettingsUpdateArgs): Promise<AppSettings>;
+  liveStars?(ids: string[]): Promise<MediaItem[]>;
   catalogQuery?(args: CatalogQueryArgs): Promise<Page<MediaItem>>;
   catalogCategories?(args: { kind: MediaKind }): Promise<Category[]>;
   catalogRefresh?(): Promise<string>;

@@ -243,6 +243,26 @@ pub fn settings_update(
     )
 }
 
+/// Show a profile's pinned live channels before the guide finishes paging.
+#[tauri::command]
+pub fn live_stars(
+    ids: Vec<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<MediaItem>, AppError> {
+    state.with_store(|store| {
+        let Some(provider) = store.active_provider_id()? else {
+            return Ok(vec![]);
+        };
+        let mut items = Vec::new();
+        for id in ids.iter().take(50) {
+            if let Some((item, _)) = store.get_item(&provider, MediaKind::Live, id)? {
+                items.push(item);
+            }
+        }
+        Ok(items)
+    })
+}
+
 #[tauri::command]
 pub fn catalog_query(
     args: CatalogQueryArgs,

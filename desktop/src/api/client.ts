@@ -27,6 +27,8 @@ import type {
 export const isNative = () => isTauri();
 
 export const nativeApi: DesktopApi = {
+  householdProfiles: () => invoke('household_profiles'),
+  householdPicks: (args) => invoke('household_picks', { args }),
   onlineConnect: (args) => invoke<Bootstrap>('online_connect', { args }),
   onlineDisconnect: () => invoke<void>('online_disconnect'),
   onlineCheck: () => invoke<OnlineStatus>('online_check'),
@@ -51,6 +53,7 @@ export const nativeApi: DesktopApi = {
     invoke<void>('favorite_set', { args }),
   historyList: () => invoke<HistoryItem[]>('history_list'),
   settingsUpdate: (args: SettingsUpdateArgs) => invoke<AppSettings>('settings_update', { args }),
+  liveStars: (ids) => invoke('live_stars', { ids }),
   catalogQuery: (args: CatalogQueryArgs) => invoke<Page<MediaItem>>('catalog_query', { args }),
   catalogCategories: (args: { kind: MediaKind }) =>
     invoke<Category[]>('catalog_categories', { args }),

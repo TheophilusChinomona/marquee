@@ -1,19 +1,29 @@
 import CategoryPicker from '../components/CategoryPicker';
-import { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Globe, Play, Radio } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Globe, Play, Radio, Search, Star, X } from 'lucide-react';
 import {
   extractAppError,
   type Category,
   type DesktopApi,
   type EpgProgram,
   type MediaItem,
-  type Page,
 } from '../api/types';
 import { EmptyState, ErrorBanner } from '../components/StatusView';
 import { isSafeImageUrl } from '../components/TitleCard';
 import { useLatestRequest } from '../hooks/useLatestRequest';
+import {
+  browseChannels,
+  gameLabel,
+  isNbaCategoryName,
+  readStars,
+  writeStars,
+  type GuideChannel,
+} from './LiveGuideUtils';
+import './LiveGuide.css';
 
 const CHANNELS_PER_PAGE = 50;
+const FETCH_PAGE_SIZE = 200;
+const clock = () => Date.now();
 const SLOT_MS = 30 * 60 * 1000;
 const WINDOW_SLOTS = 4;
 
@@ -72,26 +82,45 @@ interface LiveGuideProps {
 
 export default function LiveGuide({
   onReplays,
-  scope = "default",
+  scope = 'default',
   api,
   refreshStamp,
-  nowProvider = () => Date.now(),
+  nowProvider = clock,
   onPlayChannel,
   onNotify,
 }: LiveGuideProps) {
   const [nowMs, setNowMs] = useState<number>(() => nowProvider());
   const [categories, setCategories] = useState<Category[]>([]);
   const [selectedCategory, setSelectedCategory] = useState('');
-  const [offset, setOffset] = useState(0);
-  const [channelsPage, setChannelsPage] = useState<Page<MediaItem> | null>(null);
+  const [page, setPage] = useState(0);
+  const [allItems, setAllItems] = useState<MediaItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
   const [epgByChannel, setEpgByChannel] = useState<Record<string, EpgProgram[]>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [starredOnly, setStarredOnly] = useState(false);
+  const [activeGamesOnly, setActiveGamesOnly] = useState(true);
+  const [starIds, setStarIds] = useState<string[]>(() => readStars(scope));
+  const starScope = useRef(scope);
 
   const catReq = useLatestRequest();
   const listReq = useLatestRequest();
   const epgReq = useLatestRequest();
+
+  // Stars belong to a profile/provider scope: reload them whenever the scope changes.
+  useEffect(() => {
+    if (starScope.current === scope) return;
+    starScope.current = scope;
+    setStarIds(readStars(scope));
+    setSelectedCategory('');
+    setAllItems([]);
+    setQuery('');
+    setStarredOnly(false);
+    setPage(0);
+  }, [scope]);
 
   // Keep the local clock & now marker live every 60s, cleanly unsubscribed on unmount.
   useEffect(() => {
@@ -110,8 +139,10 @@ export default function LiveGuide({
       .catch(() => {
         if (catReq.isCurrent(token)) setCategories([]);
       });
-  }, [api, refreshStamp, catReq]);
+  }, [api, refreshStamp, catReq, scope]);
 
+  // Load the whole selected category in bounded chunks. The first chunk renders at once;
+  // the rest stream in so favourites and late-page games are never missed.
   useEffect(() => {
     if (!api.catalogQuery) {
       setLoading(false);
@@ -119,142 +150,215 @@ export default function LiveGuide({
     }
     const token = listReq.begin();
     setLoading(true);
+    setLoadingMore(false);
     setError(null);
-    api
-      .catalogQuery({
-        kind: 'live',
-        categoryId: selectedCategory || undefined,
-        offset,
-        limit: CHANNELS_PER_PAGE,
-        sort: 'title',
-      })
-      .then((res) => {
+    const catalogQuery = api.catalogQuery.bind(api);
+    void (async () => {
+      const loaded: MediaItem[] = [];
+      let offset = 0;
+      try {
+        // Resolve stars by indexed ID even when they are on the last page.
+        const ids = readStars(scope);
+        const pinned = ids.length && api.liveStars
+          ? (await api.liveStars(ids.slice(0, 50)).catch(() => [])).filter(c => !selectedCategory || c.categoryId === selectedCategory)
+          : [];
         if (!listReq.isCurrent(token)) return;
-        setChannelsPage(res);
-        setSelectedChannelId((prev) =>
-          prev && res.items.some((ch) => ch.ref.id === prev)
-            ? prev
-            : (res.items[0]?.ref.id ?? null),
-        );
-        setLoading(false);
-      })
-      .catch((err) => {
+        if (pinned.length) {
+          setAllItems(pinned);
+          setLoading(false);
+        }
+        let expected = Infinity;
+        let nextPaint = 0;
+        while (offset < expected) {
+          const res = await catalogQuery({
+            kind: 'live',
+            categoryId: selectedCategory || undefined,
+            offset,
+            limit: FETCH_PAGE_SIZE,
+            sort: 'title',
+          });
+          if (!listReq.isCurrent(token)) return;
+          loaded.push(...res.items);
+          offset += res.items.length;
+          expected = Math.min(expected, res.total);
+          const complete = !res.items.length || offset >= expected;
+          if (complete || Date.now() >= nextPaint) {
+            const combined = complete ? loaded : [...new Map([...pinned, ...loaded].map(c => [c.ref.id, c])).values()];
+            setAllItems(combined);
+            setTotal(Math.max(res.total, loaded.length));
+            setLoading(false);
+            nextPaint = Date.now() + 350;
+          }
+          if (complete) break;
+          setLoadingMore(true);
+        }
+        if (listReq.isCurrent(token)) setLoadingMore(false);
+      } catch (err) {
         if (!listReq.isCurrent(token)) return;
         setError(extractAppError(err, 'Unable to load live channels.').message);
         setLoading(false);
-      });
-  }, [api, selectedCategory, offset, refreshStamp, listReq]);
+        setLoadingMore(false);
+      }
+    })();
+  }, [api, selectedCategory, refreshStamp, listReq, scope]);
 
   const windowStartMs = useMemo(() => roundDownHalfHour(nowMs), [nowMs]);
   const windowEndMs = windowStartMs + WINDOW_SLOTS * SLOT_MS;
 
-  const visibleChannelIds = useMemo(
-    () => (channelsPage?.items ?? []).slice(0, CHANNELS_PER_PAGE).map((c) => c.ref.id),
-    [channelsPage],
+  const stars = useMemo(() => new Set(starIds), [starIds]);
+  const selectedCategoryName = categories.find((c) => c.id === selectedCategory)?.name;
+  const nbaCategory = isNbaCategoryName(selectedCategoryName);
+
+  const browse = useMemo(
+    () =>
+      browseChannels(allItems, stars, {
+        query,
+        starredOnly,
+        activeGamesOnly,
+        nba: nbaCategory,
+        now: nowMs,
+      }),
+    [allItems, stars, query, starredOnly, activeGamesOnly, nbaCategory, nowMs],
   );
-  const channelIdKey = visibleChannelIds.join(',');
+
+  const channels = browse.channels;
+  const matchCount = channels.length;
+  const totalPages = Math.max(1, Math.ceil(matchCount / CHANNELS_PER_PAGE));
+  const safePage = Math.min(page, totalPages - 1);
+  const pageStart = safePage * CHANNELS_PER_PAGE;
+  const pageChannels = useMemo(
+    () => channels.slice(pageStart, pageStart + CHANNELS_PER_PAGE),
+    [channels, pageStart],
+  );
+  const pageIdKey = JSON.stringify(pageChannels.map((c) => c.item.ref.id));
 
   // Lazily fetch EPG for the visible bounded channel page (<= 50 channels, 2h window).
   useEffect(() => {
-    if (!api.epgQuery || visibleChannelIds.length === 0) {
+    const ids: string[] = JSON.parse(pageIdKey);
+    epgReq.invalidate();
+    if (!api.epgQuery || ids.length === 0) {
       setEpgByChannel({});
       return;
     }
     const token = epgReq.begin();
     api
-      .epgQuery({
-        channelIds: visibleChannelIds,
-        fromMs: windowStartMs,
-        toMs: windowEndMs,
-      })
+      .epgQuery({ channelIds: ids, fromMs: windowStartMs, toMs: windowEndMs })
       .then((res) => {
-        if (!epgReq.isCurrent(token)) return;
-        setEpgByChannel(res.channels);
+        if (epgReq.isCurrent(token)) setEpgByChannel(res.channels);
       })
       .catch(() => {
-        if (!epgReq.isCurrent(token)) return;
-        setEpgByChannel({});
+        if (epgReq.isCurrent(token)) setEpgByChannel({});
       });
-  }, [api, channelIdKey, windowStartMs, windowEndMs, refreshStamp, epgReq]);
+  }, [api, pageIdKey, windowStartMs, windowEndMs, refreshStamp, epgReq]);
 
-  const channels = channelsPage?.items ?? [];
-  const total = channelsPage?.total ?? 0;
-  const totalPages = Math.max(1, Math.ceil(total / CHANNELS_PER_PAGE));
-  const currentPage = Math.floor(offset / CHANNELS_PER_PAGE) + 1;
+  const toggleStar = useCallback(
+    (channel: GuideChannel) => {
+      const next = channel.starred
+        ? starIds.filter((id) => id !== channel.item.ref.id)
+        : [channel.item.ref.id, ...starIds];
+      setStarIds(next);
+      if (!writeStars(scope, next)) {
+        onNotify('Stars are temporary because device storage is unavailable.');
+      }
+    },
+    [starIds, scope, onNotify],
+  );
 
   const activeChannel =
-    channels.find((c) => c.ref.id === selectedChannelId) ?? channels[0] ?? null;
-  const activePrograms = activeChannel ? (epgByChannel[activeChannel.ref.id] ?? []) : [];
+    pageChannels.find((c) => c.item.ref.id === selectedChannelId) ?? pageChannels[0] ?? null;
+  const activePrograms = activeChannel ? (epgByChannel[activeChannel.item.ref.id] ?? []) : [];
   const activeGuide = selectCurrentAndNextProgram(activePrograms, nowMs);
   const activeRemainingMin = activeGuide.current
     ? Math.max(1, Math.round((activeGuide.current.endMs - nowMs) / 60_000))
     : null;
+  const activeItem = activeChannel?.item ?? null;
+  const activeImage = activeItem ? activeItem.backdropUrl || activeItem.posterUrl : undefined;
 
-  const slots = Array.from({ length: WINDOW_SLOTS }, (_, i) => windowStartMs + i * SLOT_MS);
+  const filtering = query.trim() !== '' || starredOnly;
+  const hasStars = starIds.length > 0;
+
+  function selectCategory(id: string) {
+    if (id === selectedCategory) return;
+    setAllItems([]);
+    setTotal(0);
+    setSelectedCategory(id);
+    setPage(0);
+  }
+
+  function resetFilters() {
+    setQuery('');
+    setStarredOnly(false);
+    setPage(0);
+  }
 
   return (
-    <div className="live-page">
-      <div className="page-heading section-pad">
-        <div>
-          <span className="eyebrow">TUNE IN. SWITCH OFF.</span>
-          <h1>
+    <div className="lg-page">
+      <header className="lg-heading">
+        <div className="lg-heading-copy">
+
+          <h1 className="lg-title">
             Live TV{' '}
-            <span className="live-pill">
-              <span /> LIVE
+            <span className="lg-pill">
+              <span aria-hidden="true" /> LIVE
             </span>
           </h1>
         </div>
-        {onReplays && <button className="button secondary" onClick={onReplays}>Basketball replays</button>}
-        <span className="subtle">
-          <Globe size={14} /> {formatLocalHeaderClock(nowMs)}
-        </span>
-      </div>
+        <div className="lg-heading-side">
+          {onReplays && (
+            <button type="button" className="lg-ghost" onClick={onReplays}>
+              Basketball replays
+            </button>
+          )}
+          <span className="lg-clock">
+            <Globe size={14} aria-hidden="true" /> {formatLocalHeaderClock(nowMs)}
+          </span>
+        </div>
+      </header>
 
       {error && (
-        <div className="section-pad">
+        <div className="lg-pad">
           <ErrorBanner message={error} />
         </div>
       )}
 
-      {activeChannel && (
-        <section className="live-feature section-pad">
-          <div className="live-picture">
-            {isSafeImageUrl(activeChannel.backdropUrl || activeChannel.posterUrl) ? (
-              <img
-                src={activeChannel.backdropUrl || activeChannel.posterUrl}
-                alt={activeChannel.name}
-              />
+      {activeChannel && activeItem && (
+        <section className="lg-feature" aria-label="Selected channel">
+          <div className="lg-picture">
+            {isSafeImageUrl(activeImage) ? (
+              <img src={activeImage} alt={activeChannel.title} />
             ) : (
-              <div className="poster-fallback" aria-hidden="true">
+              <div className="lg-picture-fallback" aria-hidden="true">
                 <Radio size={32} strokeWidth={1.2} />
-                <span>{activeChannel.name}</span>
+                <span>{activeChannel.title}</span>
               </div>
             )}
-            <span className="picture-label">
-              <span className="live-pill">
-                <span /> LIVE
+            <span className="lg-picture-label">
+              <span className="lg-pill">
+                <span aria-hidden="true" /> LIVE
               </span>{' '}
-              {activeChannel.name}
+              {activeChannel.title}
             </span>
             <button
               type="button"
-              className="large-play"
-              aria-label={`Watch ${activeChannel.name}`}
-              onClick={() => onPlayChannel(activeChannel)}
+              className="lg-bigplay"
+              aria-label={`Watch ${activeItem.name}`}
+              onClick={() => onPlayChannel(activeItem)}
             >
               <Play size={28} fill="currentColor" />
             </button>
           </div>
 
-          <div className="live-info">
-            <div className="channel-brand">{activeChannel.name}</div>
-            <span className="eyebrow">
-              {activeGuide.current
-                ? `ON NOW · ${formatLocalTime(activeGuide.current.startMs)} – ${formatLocalTime(activeGuide.current.endMs)}`
-                : 'ON NOW'}
+          <div className="lg-info">
+            <div className="lg-brand">{activeChannel.title}</div>
+            <span className="lg-eyebrow">
+              {activeChannel.game && (activeChannel.game.tip !== null || !activeGuide.current)
+                ? gameLabel(activeChannel.game, nowMs)
+                : activeGuide.current
+                  ? `On now · ${formatLocalTime(activeGuide.current.startMs)} – ${formatLocalTime(activeGuide.current.endMs)}`
+                  : 'Channel'}
             </span>
-            <h2>{activeGuide.current?.title ?? activeChannel.name}</h2>
-            <p>
+            <h2 className="lg-now">{activeGuide.current?.title ?? activeChannel.title}</h2>
+            <p className="lg-desc">
               {activeGuide.current?.description ||
                 (activeGuide.current
                   ? 'Live broadcast from your provider.'
@@ -262,24 +366,83 @@ export default function LiveGuide({
             </p>
             {activeGuide.current && (
               <>
-                <div className="programme-progress">
+                <div className="lg-progress" aria-hidden="true">
                   <span style={{ width: `${activeGuide.progressPct}%` }} />
                 </div>
                 {activeRemainingMin !== null && (
-                  <span className="subtle">{activeRemainingMin} minutes remaining</span>
+                  <span className="lg-muted">{activeRemainingMin} minutes remaining</span>
                 )}
               </>
             )}
-            <button
-              type="button"
-              className="button primary"
-              onClick={() => onPlayChannel(activeChannel)}
-            >
-              <Play size={16} fill="currentColor" /> Watch channel
-            </button>
+            {activeGuide.next && (
+              <span className="lg-muted">
+                Next · {formatLocalTime(activeGuide.next.startMs)} · {activeGuide.next.title}
+              </span>
+            )}
+            <div className="lg-actions">
+              <button type="button" className="lg-primary" onClick={() => onPlayChannel(activeItem)}>
+                <Play size={16} fill="currentColor" /> Watch channel
+              </button>
+              <button
+                type="button"
+                className="lg-ghost"
+                aria-pressed={activeChannel.starred}
+                onClick={() => toggleStar(activeChannel)}
+              >
+                <Star size={15} fill={activeChannel.starred ? 'currentColor' : 'none'} />
+                {activeChannel.starred ? 'Remove star' : 'Star channel'}
+              </button>
+            </div>
           </div>
         </section>
       )}
+
+      <div className="lg-toolbar">
+        <label className="lg-search">
+          <Search size={16} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="Search channels"
+            placeholder="Search channels"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(0);
+            }}
+          />
+          {query && (
+            <button type="button" aria-label="Clear channel search" onClick={() => { setQuery(''); setPage(0); }}>
+              <X size={15} />
+            </button>
+          )}
+        </label>
+        <button
+          type="button"
+          className={`lg-toggle${starredOnly ? ' on' : ''}`}
+          aria-pressed={starredOnly}
+          onClick={() => {
+            if (!starredOnly && selectedCategory) selectCategory('');
+            setStarredOnly((v) => !v);
+            setPage(0);
+          }}
+        >
+          <Star size={14} fill={starredOnly ? 'currentColor' : 'none'} /> Starred
+          {hasStars && <small>{starIds.length}</small>}
+        </button>
+        {nbaCategory && (
+          <button
+            type="button"
+            className={`lg-toggle${activeGamesOnly ? ' on' : ''}`}
+            aria-pressed={activeGamesOnly}
+            onClick={() => {
+              setActiveGamesOnly((v) => !v);
+              setPage(0);
+            }}
+          >
+            Live games only
+          </button>
+        )}
+      </div>
 
       {categories.length > 0 && (
         <CategoryPicker
@@ -287,100 +450,125 @@ export default function LiveGuide({
           scope={scope}
           categories={categories}
           selected={selectedCategory}
-          onSelect={(id) => {setSelectedCategory(id);setOffset(0);}}
+          onSelect={selectCategory}
           live
         />
       )}
 
-      <section className="section-pad guide-wrap">
-        {loading && !channelsPage ? (
-          <div className="empty-state">
+      <section className="lg-guide-wrap" aria-busy={loading || loadingMore}>
+        {browse.gameFallback && (
+          <p className="lg-note" role="status">
+            No games are scheduled live right now, so every channel in this category is shown.
+          </p>
+        )}
+        {loading && allItems.length === 0 ? (
+          <div className="lg-empty">
             <p role="status">Loading live channels…</p>
           </div>
-        ) : channels.length === 0 ? (
+        ) : matchCount === 0 ? (
           <EmptyState
-            title="No live channels available"
+            title={filtering ? 'No matching channels' : 'No live channels available'}
             description={
-              selectedCategory
-                ? 'Try selecting another channel category.'
-                : 'Refresh your library once connected to load live channels.'
+              filtering
+                ? 'Try a different search or show all channels.'
+                : selectedCategory
+                  ? 'Try selecting another channel category.'
+                  : 'Refresh your library once connected to load live channels.'
             }
-            action={selectedCategory ? 'Show all channels' : undefined}
-            onAction={selectedCategory ? () => setSelectedCategory('') : undefined}
+            action={filtering ? 'Clear filters' : selectedCategory ? 'Show all channels' : undefined}
+            onAction={
+              filtering
+                ? resetFilters
+                : selectedCategory
+                  ? () => selectCategory('')
+                  : undefined
+            }
           />
         ) : (
           <>
-            <div className="guide" role="region" aria-label="TV programme guide">
-              <div className="guide-header">
-                <div className="guide-channel-title">
-                  CHANNEL <span>{total.toLocaleString()}</span>
+            <div className="lg-guide" role="region" aria-label="TV programme guide">
+              <div className="lg-guide-head" aria-hidden="true">
+                <div className="lg-head-channel">
+                  CHANNEL <span>{matchCount.toLocaleString()}</span>
                 </div>
-                {slots.map((slotMs, idx) => (
-                  <div key={slotMs}>
-                    {formatLocalTime(slotMs)}
-                    {idx === 0 && <span className="now-label">NOW</span>}
-                  </div>
-                ))}
+                <div>ON NOW</div>
+                <div>UP NEXT</div>
               </div>
 
-              {channels.map((channel, index) => {
-                const progs = epgByChannel[channel.ref.id] ?? [];
-                const { current, next, progressPct } = selectCurrentAndNextProgram(progs, nowMs);
-                const isSelected = activeChannel?.ref.id === channel.ref.id;
+              {pageChannels.map((channel, index) => {
+                const id = channel.item.ref.id;
+                const { current, next, progressPct } = selectCurrentAndNextProgram(
+                  epgByChannel[id] ?? [],
+                  nowMs,
+                );
+                const isSelected = activeChannel?.item.ref.id === id;
                 return (
-                  <div
-                    className={`guide-row ${isSelected ? 'active' : ''}`}
-                    key={channel.ref.id}
-                  >
-                    <button
-                      type="button"
-                      className="guide-channel"
-                      onClick={() => setSelectedChannelId(channel.ref.id)}
-                      onDoubleClick={() => onPlayChannel(channel)}
-                    >
-                      <span className="channel-number">
-                        {String(offset + index + 1).padStart(2, '0')}
-                      </span>
-                      {isSafeImageUrl(channel.posterUrl) ? (
-                        <img
-                          className="channel-logo-img"
-                          src={channel.posterUrl}
-                          alt=""
-                          loading="lazy"
-                        />
-                      ) : (
-                        <Radio size={15} />
-                      )}
-                      <span>{channel.name}</span>
-                    </button>
+                  <div className={`lg-row${isSelected ? ' active' : ''}`} key={id}>
+                    <div className="lg-channel-cell">
+                      <button
+                        type="button"
+                        className="lg-star"
+                        aria-label={`${channel.starred ? 'Unstar' : 'Star'} ${channel.title}`}
+                        aria-pressed={channel.starred}
+                        onClick={() => toggleStar(channel)}
+                      >
+                        <Star size={16} fill={channel.starred ? 'currentColor' : 'none'} />
+                      </button>
+                      <button
+                        type="button"
+                        className="lg-channel"
+                        aria-pressed={isSelected}
+                        onClick={() => setSelectedChannelId(id)}
+                        onDoubleClick={() => onPlayChannel(channel.item)}
+                      >
+                        <span className="lg-number">
+                          {String(pageStart + index + 1).padStart(2, '0')}
+                        </span>
+                        {isSafeImageUrl(channel.item.posterUrl) ? (
+                          <img
+                            className="lg-logo"
+                            src={channel.item.posterUrl}
+                            alt=""
+                            loading="lazy"
+                          />
+                        ) : (
+                          <Radio size={15} aria-hidden="true" />
+                        )}
+                        <span className="lg-channel-name">{channel.title}</span>
+                      </button>
+                    </div>
 
                     <button
                       type="button"
-                      className="programme on-now"
+                      className="lg-programme lg-on-now"
                       onClick={() => {
-                        setSelectedChannelId(channel.ref.id);
-                        onPlayChannel(channel);
+                        setSelectedChannelId(id);
+                        onPlayChannel(channel.item);
                       }}
                     >
-                      <strong>{current?.title ?? 'No guide data available'}</strong>
+                      <strong>
+                        {channel.game ? (current?.title ?? channel.title) : (current?.title ?? 'No guide data available')}
+                      </strong>
                       <span>
-                        {current
-                          ? `${formatLocalTime(current.startMs)} – ${formatLocalTime(current.endMs)}`
-                          : 'Click to watch channel'}
+                        {channel.game && (channel.game.tip !== null || !current)
+                          ? gameLabel(channel.game, nowMs)
+                          : current
+                            ? `${formatLocalTime(current.startMs)} – ${formatLocalTime(current.endMs)}`
+                            : 'Click to watch channel'}
                       </span>
                       {current && <i style={{ width: `${progressPct}%` }} />}
                     </button>
 
                     <button
                       type="button"
-                      className="programme upcoming"
+                      className="lg-programme lg-upcoming"
                       onClick={() => {
-                        setSelectedChannelId(channel.ref.id);
-                        if (next) {
-                          onNotify(`${next.title} starts at ${formatLocalTime(next.startMs)}`);
-                        } else {
-                          onNotify('No upcoming schedule available for this channel.');
-                        }
+                        setSelectedChannelId(id);
+                        onNotify(
+                          next
+                            ? `${next.title} starts at ${formatLocalTime(next.startMs)}`
+                            : 'No upcoming schedule available for this channel.',
+                        );
                       }}
                     >
                       <strong>{next?.title ?? 'No upcoming listing'}</strong>
@@ -395,28 +583,34 @@ export default function LiveGuide({
               })}
             </div>
 
+            {loadingMore && (
+              <p className="lg-note" role="status">
+                Loading more channels… {allItems.length.toLocaleString()} of {total.toLocaleString()}
+              </p>
+            )}
+
             {totalPages > 1 && (
-              <div className="pager-bar" aria-label="Channels pagination">
+              <nav className="lg-pager" aria-label="Channels pagination">
                 <button
                   type="button"
-                  className="button secondary compact"
-                  disabled={offset === 0}
-                  onClick={() => setOffset(Math.max(0, offset - CHANNELS_PER_PAGE))}
+                  className="lg-ghost"
+                  disabled={safePage === 0}
+                  onClick={() => setPage(safePage - 1)}
                 >
                   <ChevronLeft size={14} /> Previous
                 </button>
-                <span className="subtle">
-                  Page {currentPage} of {totalPages}
+                <span className="lg-muted">
+                  Page {safePage + 1} of {totalPages}
                 </span>
                 <button
                   type="button"
-                  className="button secondary compact"
-                  disabled={offset + CHANNELS_PER_PAGE >= total}
-                  onClick={() => setOffset(offset + CHANNELS_PER_PAGE)}
+                  className="lg-ghost"
+                  disabled={safePage + 1 >= totalPages}
+                  onClick={() => setPage(safePage + 1)}
                 >
                   Next <ChevronRight size={14} />
                 </button>
-              </div>
+              </nav>
             )}
           </>
         )}

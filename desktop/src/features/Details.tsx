@@ -1,3 +1,4 @@
+import { cleanEpisodeTitle } from './PlayerUtils';
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { Check, ChevronLeft, Play, Plus, RotateCcw, Star } from 'lucide-react';
 import {
@@ -452,8 +453,9 @@ export default function Details({
                       : ep.durationMs && ep.durationMs > 0
                         ? Math.round(ep.durationMs / 60_000)
                         : undefined;
-                  const generic = !ep.title || new RegExp(`^episode\\s*0*${ep.number}$`, 'i').test(ep.title.trim());
-                  const label = generic ? `Episode ${ep.number}` : ep.title;
+                  const title = cleanEpisodeTitle(ep.title);
+                  const generic = !title;
+                  const label = title || `Episode ${ep.number}`;
                   const isCurrent = ep.id === details.resumeEpisodeId;
                   return (
                     <li key={ep.id}>

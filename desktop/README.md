@@ -10,7 +10,19 @@ Marquee can also connect to a **Marquee Resolver** online library independently 
 
 Open **Categories** in Movies, Series or Live TV to search the complete category list. Star categories to keep them near the front. Pins live on this device and are specific to the current profile, provider and section.
 
+In **Live TV**, star an individual channel to bring it to the top. **Starred** opens your favourites across categories. The USA NBA guide removes numbered event prefixes and uses scheduled tip-off times in US Eastern time to prioritise games within four hours of tip-off. It can't verify whether a feed is broadcasting. When no timed game matches, the guide shows the available channels and upcoming games.
+
+In **Movies** and **Series**, category, sort and page are remembered for each profile during the session. Use **Watch now** on a featured film, or **View details** to choose an episode. The player supports keyboard controls, audio and subtitle selection and season navigation.
+
 With an online library connected, **Replays** shows full basketball games without scores. Select a team to follow it on this profile. The **Following** filter lists its games. Select **Watch game** or **Resume game** to play. An unavailable game can be retried after refreshing the listings. The resolver operator must enable basketball listings. See the [media setup guide](../resolver/deploy/MEDIA.md).
+
+## Household recommendations
+
+Connect the HTTPS resolver, then open **Settings → Online Library → Household recommendations**. Choose an existing profile and save to read its picks without uploading history. The setting is off by default and specific to the local profile, provider and resolver. Matching display names never link profiles automatically.
+
+To contribute desktop viewing history, explicitly tick the sharing box. You can also choose a separate desktop profile. Opening Home then syncs up to 50 recent movie and series progress records, with title, year, timestamps, approximate position, duration and pseudonymous IDs. Live channels, basketball replays and provider credentials are excluded. Turning sharing off stops new uploads and leaves existing server history intact.
+
+**Household picks** opens matching catalogue titles directly. Cards marked **Search** open a title search when the resolver has no confirmed source. Local recommendations still work if the server is unavailable.
 
 ## Online Library
 

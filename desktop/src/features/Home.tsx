@@ -8,6 +8,7 @@ import {
   Play,
   Plus,
   Radio,
+  Search,
   RefreshCw,
   Tv,
 } from 'lucide-react';
@@ -25,9 +26,11 @@ import { EmptyState, ErrorBanner } from '../components/StatusView';
 import { isSafeImageUrl, mediaKey } from '../components/TitleCard';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import type { NavPage } from '../components/Header';
+import { useHousehold } from './Household';
 import './Home.css';
 
 interface HomeProps {
+  providerId?: string | null;
   visible?: boolean;
   api: DesktopApi;
   profileId: string | null;
@@ -294,6 +297,7 @@ function HomeCard({ item, variant, saved, onOpen, onToggleSave }: CardProps) {
   const src = item.backdropUrl || item.posterUrl;
   const showImage = Boolean(src && isSafeImageUrl(src) && !failed);
   const isLive = item.ref.kind === 'live';
+  const discovery = item.ref.id.startsWith('discover:');
   const progress = clampProgress(item.progress);
   const left = variant === 'continue' ? remainingLabel(item) : null;
   const Fallback = isLive ? Radio : item.ref.kind === 'series' ? Tv : Film;
@@ -311,7 +315,7 @@ function HomeCard({ item, variant, saved, onOpen, onToggleSave }: CardProps) {
         type="button"
         className="home-card-hit"
         onClick={() => onOpen(item)}
-        aria-label={isLive ? `Watch ${item.name}` : `View ${item.name}`}
+        aria-label={discovery ? `Search for ${item.name}` : isLive ? `Watch ${item.name}` : `View ${item.name}`}
       >
         {showImage ? (
           <img
@@ -328,10 +332,11 @@ function HomeCard({ item, variant, saved, onOpen, onToggleSave }: CardProps) {
         )}
         <span className="home-card-shade" aria-hidden="true" />
         <span className="home-card-play" aria-hidden="true">
-          <Play size={20} fill="currentColor" />
+          {discovery ? <Search size={20} /> : <Play size={20} fill="currentColor" />}
         </span>
         {item.rank !== undefined && <span className="home-card-rank">{item.rank}</span>}
         {isLive && <span className="home-card-live">Live</span>}
+        {discovery && <span className="home-card-live">Search</span>}
         <span className="home-card-body">
           <span className="home-card-title">{item.name}</span>
           {sub.length > 0 && <span className="home-card-sub">{sub.join(' · ')}</span>}
@@ -345,7 +350,7 @@ function HomeCard({ item, variant, saved, onOpen, onToggleSave }: CardProps) {
           )}
         </span>
       </button>
-      {!isLive && (
+      {!isLive && !discovery && (
         <button
           type="button"
           className={`home-card-save ${saved ? 'is-saved' : ''}`}
@@ -467,6 +472,7 @@ function HomeRail({ section, savedKeys, onOpen, onToggleSave, onSeeAll }: HomeRa
 /* --------------------------------------------------------------------- Home */
 
 export default function Home({
+  providerId = null,
   visible = true,
   api,
   profileId,
@@ -480,6 +486,10 @@ export default function Home({
   onNavigate,
   onRefreshLibrary,
 }: HomeProps) {
+  const household = useHousehold(api, {
+    baseUrl: online?.connected ? online.baseUrl || '' : '',
+    localId: profileId || '', providerId,
+  }, refreshStamp, visible);
   const [data, setData] = useState<HomeSectionsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -544,7 +554,20 @@ export default function Home({
     );
   }
 
-  const hasItems = Boolean(data && (data.hero.length > 0 || data.sections.length > 0));
+  const sections = [...(data?.sections ?? [])];
+  if (household?.items.length) {
+    sections.splice(sections[0]?.kind === 'continue' ? 1 : 0, 0, {
+      id: 'household', kind: 'household', title: 'Household picks', items: household.items,
+    });
+  }
+  const householdStatus = household && !household.items.length ? (
+    <p className="home-gutter home-status" role="status">
+      {household.state === 'cold_start' ? 'Your household profile needs more viewing history.'
+        : ['pending', 'refreshing'].includes(household.state) ? 'Preparing household picks…'
+        : 'No household picks available. Check Online Library settings.'}
+    </p>
+  ) : null;
+  const hasItems = Boolean(data && (data.hero.length > 0 || sections.length > 0));
   const replays = online?.connected && (
     <Replays
       refreshStamp={refreshStamp}
@@ -558,6 +581,7 @@ export default function Home({
   if (!hasItems && online?.baseUrl) {
     return (
       <>
+        {householdStatus}
         {replays}
         <section className="section-pad">
           <EmptyState
@@ -641,8 +665,9 @@ export default function Home({
         </div>
       )}
 
+      {householdStatus}
       <div className="home-rails">
-        {data!.sections.map((section, idx) => (
+        {sections.map((section, idx) => (
           <div key={section.id}>
             <HomeRail
               section={section}
@@ -651,8 +676,8 @@ export default function Home({
               onToggleSave={onToggleSave}
               onSeeAll={seeAllFor(section)}
             />
-            {idx === Math.min(1, data!.sections.length - 1) && replays && <div className="home-replays">{replays}</div>}
-            {idx === data!.sections.length - 1 && online?.baseUrl && (
+            {idx === Math.min(1, sections.length - 1) && replays && <div className="home-replays">{replays}</div>}
+            {idx === sections.length - 1 && online?.baseUrl && (
               <div className="home-gutter home-online">
                 <div>
                   <strong>Online Library</strong>
@@ -692,7 +717,7 @@ export default function Home({
             )}
           </div>
         ))}
-        {data!.sections.length === 0 && replays}
+        {sections.length === 0 && replays}
       </div>
     </div>
   );

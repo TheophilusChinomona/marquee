@@ -184,7 +184,7 @@ test('50,000-item library renders only bounded cards and omits missing metadata 
   fireEvent.click(await screen.findByRole('button', { name: 'Movies' }));
 
   expect(await screen.findByRole('heading', { name: 'Catalog Film 0' })).toBeTruthy();
-  const cards = document.querySelectorAll('.title-card');
+  const cards = document.querySelectorAll('.bw-card');
   expect(cards.length).toBe(60);
   expect(screen.queryByText('4K')).toBeNull();
   expect(screen.queryByText('HDR')).toBeNull();

@@ -63,7 +63,7 @@ test('player controls dispatch typed commands for pause, seek, tracks, and episo
 
   // Switch audio & subtitle track
   fireEvent.click(screen.getByRole('button', { name: /Audio & subtitles/i }));
-  fireEvent.click(screen.getByRole('button', { name: 'French Stereo' }));
+  fireEvent.click(screen.getByRole('button', { name: 'French Stereo · FRA' }));
   expect(playerControl).toHaveBeenCalledWith({ action: 'audioTrack', value: 2 });
   fireEvent.click(screen.getByRole('button', { name: 'English CC' }));
   expect(playerControl).toHaveBeenCalledWith({ action: 'subtitleTrack', value: 1 });
@@ -96,9 +96,11 @@ test('live streams disable seek controls and player ignores obsolete session eve
   };
 
   render(<Player api={api} initialSnapshot={liveSnap} onClose={vi.fn()} onRetry={vi.fn()} />);
-  const seek = screen.getByLabelText('Playback position') as HTMLInputElement;
-  expect(seek.disabled).toBe(true);
-  expect((screen.getByRole('button', { name: 'Skip forward 10 seconds' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByLabelText('Live stream, not seekable')).toBeTruthy();
+  expect(screen.queryByLabelText('Playback position')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Skip forward 10 seconds' })).toBeNull();
+  fireEvent.keyDown(window, { key: 'ArrowRight' });
+  expect(api.playerControl).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'seekRelativeMs' }));
 
   // Obsolete session event must be ignored
   await waitFor(() => expect(emitState).not.toBeNull());

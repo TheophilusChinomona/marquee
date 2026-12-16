@@ -109,6 +109,14 @@ impl ResolverSession {
         Ok(id.rsplit_once(':').ok_or_else(malformed)?.1)
     }
     async fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<Value, AppError> {
+        self.request(path, query, None).await
+    }
+    pub(crate) async fn request(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+        body: Option<Value>,
+    ) -> Result<Value, AppError> {
         let mut url = self.base.join(path).map_err(|_| malformed())?;
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query.iter().copied());
@@ -119,16 +127,20 @@ impl ResolverSession {
             .strip_prefix("marquee-v1:")
             .and_then(|s| s.split_once(':'))
             .unwrap_or((&self.credentials.password, ""));
-        let mut request = self
-            .client
-            .get(url)
-            .header("CF-Access-Client-Id", &self.credentials.username)
-            .header("CF-Access-Client-Secret", secret);
+        let mut request = match body {
+            Some(data) => self.client.post(url).json(&data),
+            None => self.client.get(url),
+        }
+        .header("CF-Access-Client-Id", &self.credentials.username)
+        .header("CF-Access-Client-Secret", secret);
         if !token.is_empty() {
             if self.base.scheme() != "https" && self.base.host_str() != Some("127.0.0.1") {
                 return Err(AppError::validation("Use HTTPS for resolver tokens."));
             }
             request = request.bearer_auth(token);
+        }
+        if path.starts_with("v1/") && path != "v1/media-route" {
+            request = request.timeout(Duration::from_secs(15));
         }
         let response = request.send().await.map_err(|_| {
             AppError::network(

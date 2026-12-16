@@ -38,6 +38,7 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
   const [state, setState] = useState<Bootstrap | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [searchSeed, setSearchSeed] = useState('');
   const [page, setPage] = useState<NavPage>('Home');
   const [connectMode, setConnectMode] = useState<'iptv' | 'online'>();
   const [resolving, setResolving] = useState(false);
@@ -293,6 +294,7 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
     if (next === 'Search') {
       requestAnimationFrame(() => scroller.current?.querySelector<HTMLInputElement>('input')?.focus());
     }
+    if (next !== 'Search') setSearchSeed('');
     setPage(next);
     setSelectedRef(null);
     setProfileMenu(false);
@@ -334,6 +336,11 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
   }
 
   function handleSelectItem(item: MediaItem) {
+    if (item.ref.id.startsWith('discover:')) {
+      setSearchSeed(item.name);
+      go('Search');
+      return;
+    }
     if (!selectedRef && document.activeElement instanceof HTMLElement) {
       origin.current = document.activeElement;
     }
@@ -443,6 +450,7 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
       <main ref={scroller} className="main-scroll" hidden={!!selectedRef}>
         {page === 'Home' ? (
           <Home
+            providerId={state.activeProviderId ?? null}
             visible={!selectedRef && !activePlayer}
             api={api}
             profileId={state.activeProfileId}
@@ -460,6 +468,7 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
           <section className="section-pad"><EmptyState title="Search the online library" description="Find movies and series by title." action="Search online library" onAction={() => go('Search')} /></section>
         ) : page === 'Movies' || page === 'Series' ? (
           <Browse
+            onPlay={(item) => handleStartPlayback(item.ref, undefined, true)}
             scope={JSON.stringify([state.activeProfileId, state.activeProviderId, page])}
             key={page}
             api={api}
@@ -472,6 +481,7 @@ export function NativeApp({ api = nativeApi }: { api?: DesktopApi }) {
           />
         ) : page === 'Search' ? (
           <Search
+            initialQuery={searchSeed}
             key={`${state.online?.baseUrl}:${state.online?.connected}`}
             onlineEnabled={Boolean(state.online?.connected)}
             localEnabled={Boolean(state.activeProviderId)}

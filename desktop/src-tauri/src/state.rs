@@ -337,7 +337,7 @@ impl AppState {
     }
 }
 
-fn activity_scopes(store: &Store) -> Result<Vec<String>, AppError> {
+pub(crate) fn activity_scopes(store: &Store) -> Result<Vec<String>, AppError> {
     let mut scopes = Vec::new();
     if let Some(iptv) = store.active_provider_id()? {
         scopes.push(iptv);

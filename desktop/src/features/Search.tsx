@@ -19,6 +19,7 @@ type KindFilter = MediaKind | 'all' | 'replay';
 type SourceFilter = 'all' | 'library' | 'online';
 
 interface SearchProps {
+  initialQuery?: string;
   api: DesktopApi;
   onlineEnabled?: boolean;
   localEnabled?: boolean;
@@ -31,6 +32,7 @@ interface SearchProps {
 }
 
 export default function Search({
+  initialQuery = '',
   api,
   onlineEnabled = false,
   localEnabled = true,
@@ -49,7 +51,7 @@ export default function Search({
   const [onlinePending, setOnlinePending] = useState(false);
   const [onlineError, setOnlineError] = useState<string | null>(null);
   const [onlineRetry, setOnlineRetry] = useState(0);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [offset, setOffset] = useState(0);
   const [result, setResult] = useState<Page<MediaItem> | null>(null);

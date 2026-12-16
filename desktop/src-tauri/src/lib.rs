@@ -1,6 +1,7 @@
 mod catalog;
 mod commands;
 mod credentials;
+mod household;
 mod media_route;
 mod models;
 mod online;
@@ -114,6 +115,8 @@ pub fn run() {
             commands::online_check,
             commands::online_import_development,
             commands::online_search,
+            household::household_profiles,
+            household::household_picks,
             commands::basketball_replays,
             commands::app_bootstrap,
             commands::provider_connect,
@@ -127,6 +130,7 @@ pub fn run() {
             commands::favorite_set,
             commands::history_list,
             commands::settings_update,
+            commands::live_stars,
             commands::catalog_query,
             commands::catalog_categories,
             commands::catalog_refresh,

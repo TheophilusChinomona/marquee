@@ -64,6 +64,7 @@
   .desktop-app .app-header nav { order: 2; height: 40px; width: 100%; justify-content: space-between }
 }
 
+.bw-spotlight-title[data-compact="true"],
 .home-spotlight-title[data-compact="true"],
 .dt-title[data-compact="true"] {
   font: 700 clamp(30px, 3.55vw, 76px)/1.14 'Syncopate', sans-serif;
@@ -73,3 +74,8 @@
   letter-spacing: .025em;
   overflow-wrap: anywhere;
 }
+
+.household-settings { border-top: 1px solid var(--line); padding: 22px 0; display: grid; justify-items: start; gap: 12px }
+.household-settings p, .household-settings label { color: #c1c1c6; max-width: 68ch; line-height: 1.55 }
+.household-settings select { color-scheme: dark; color: white; background: #212126; border: 1px solid #ffffff30; border-radius: 6px; padding: 9px }
+.household-settings input { accent-color: var(--red); margin-right: 9px }
